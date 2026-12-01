@@ -121,6 +121,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
     };
     window.addEventListener('ds-portal-users-updated', syncState);
     window.addEventListener('ds-portal-audit-updated', syncState);
+    void PlanningStorageService.syncAuditLogsFromSupabase();
     return () => {
       window.removeEventListener('ds-portal-users-updated', syncState);
       window.removeEventListener('ds-portal-audit-updated', syncState);
@@ -132,7 +133,11 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
   };
 
   const handleRefresh = async () => {
-    await PlanningStorageService.syncFromSupabase();
+    await PlanningStorageService.syncFromSupabase({
+      force: true,
+      manualRetry: true,
+      includeAuditLogs: true,
+    });
     setLogs(PlanningStorageService.getAuditLogs());
     setUsers(PlanningStorageService.getUsers());
     notify('계정 권한 현황 및 감사 로그를 새로고침했습니다.', 'info');

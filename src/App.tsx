@@ -198,22 +198,37 @@ export function App() {
     return () => window.removeEventListener('hashchange', syncRouteWithAuth);
   }, [isAuthenticated, activeTab]);
 
-  const [syncKey, setSyncKey] = useState(0);
-
-  // 마운트 시 Supabase 원격 DB와 자동 동기화
+  // 마운트 시 Supabase 원격 DB와 1회 온디맨드 동기화 (전체 컨텐츠 강제 리마운트 제거)
   useEffect(() => {
-    PlanningStorageService.syncFromSupabase().then(() => {
-      setSyncKey((prev) => prev + 1);
+    const refreshCurrentUserFromStore = () => {
       if (PlanningStorageService.isLoggedIn()) {
         const syncedUser = PlanningStorageService.getCurrentUser();
         if (syncedUser.id && syncedUser.name) {
-          setCurrentUser(syncedUser);
+          setCurrentUser((prev) =>
+            prev.id === syncedUser.id &&
+            prev.name === syncedUser.name &&
+            prev.role === syncedUser.role &&
+            prev.kpiRole === syncedUser.kpiRole &&
+            prev.department === syncedUser.department &&
+            prev.position === syncedUser.position
+              ? prev
+              : syncedUser
+          );
         } else {
           PlanningStorageService.logout();
           setIsAuthenticated(false);
         }
       }
+    };
+
+    window.addEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
+    void PlanningStorageService.syncFromSupabase().then(() => {
+      refreshCurrentUserFromStore();
     });
+
+    return () => {
+      window.removeEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
+    };
   }, []);
 
   // 토스트 메시지 관리
@@ -552,7 +567,7 @@ export function App() {
         </header>
 
         {/* 본문 화면 렌더링 */}
-        <div className="content-body" key={syncKey}>
+        <div className="content-body">
           {activeTab === 'overview' && <OverviewView />}
           {activeTab === 'tasks' && (
             <TasksView

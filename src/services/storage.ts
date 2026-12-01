@@ -1353,8 +1353,46 @@ export function resolveAttachmentViewerUrl(att: TaskAttachment): string {
 }
 
 export class PlanningStorageService {
+  private static isInitialized = false;
   private static isSyncing = false;
   private static syncPromise: Promise<void> | null = null;
+  private static lastSyncedAt = 0;
+  private static lastAuditSyncedAt = 0;
+  private static syncBackoffUntil = 0;
+  private static isAuditSyncing = false;
+  private static auditSyncPromise: Promise<void> | null = null;
+  private static notionSyncPromise: Promise<{
+    success: boolean;
+    syncedCount: number;
+    deletedCount?: number;
+    deletedTitles?: string[];
+    message?: string;
+  }> | null = null;
+  private static lastNotionSyncedAt = 0;
+
+  private static readonly MIN_SYNC_COOLDOWN_MS = 60 * 1000;
+  private static readonly MIN_AUDIT_SYNC_COOLDOWN_MS = 60 * 1000;
+  private static readonly ERROR_CIRCUIT_BREAKER_MS = 5 * 60 * 1000;
+  private static readonly MIN_NOTION_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
+
+  // 실제 데이터 변경이 있을 때만 localStorage 저장 및 이벤트를 발행하여 무한 리렌더 루프 차단
+  private static writeStorageIfChanged(
+    key: string,
+    nextValue: unknown,
+    eventName?: string
+  ): boolean {
+    if (typeof localStorage === 'undefined') return false;
+    const serialized = JSON.stringify(nextValue);
+    const prev = localStorage.getItem(key);
+    if (prev === serialized) {
+      return false;
+    }
+    localStorage.setItem(key, serialized);
+    if (eventName && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(eventName));
+    }
+    return true;
+  }
 
   // 10/23 초기 가입 당시 폴백 버그로 '최범열' 세션이 고정된 박수민·김리아 대리님 브라우저 자동 복구
   public static recoverPollutedLegacySession(): void {
@@ -1418,8 +1456,11 @@ export class PlanningStorageService {
     }
   }
 
-  // 1. 초기 시드 데이터 검증 및 초기화 (Supabase DB 전용)
+  // 1. 초기 시드 데이터 검증 및 로컬 스토리지 초기화 (순수 로컬 1회 실행 — 네트워크 호출 절대 금지)
   public static initialize(): void {
+    if (this.isInitialized) return;
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+
     // ONBOARDING_ITEMS 등 신규 스토리지 키 초기화 전에 먼저 오염 세션 복구 수행
     this.recoverPollutedLegacySession();
 
@@ -1451,25 +1492,201 @@ export class PlanningStorageService {
       localStorage.setItem(STORAGE_KEYS.POLICY_ITEMS, JSON.stringify(INITIAL_POLICY_ITEMS));
     }
 
-    // Supabase가 활성화되어 있으면 백그라운드 원격 동기화 시도
-    this.syncFromSupabase();
+    this.isInitialized = true;
   }
 
-  // --- Supabase 클라우드 DB 백그라운드 동기화 (무오류 보호 및 진행 중 Promise 공유) ---
-  public static async syncFromSupabase(): Promise<void> {
+  // --- 감사 로그 단건 조회 전용 동기화 (#/audit 화면 진입·수동 새로고침 시에만 호출) ---
+  public static async syncAuditLogsFromSupabase(options?: {
+    force?: boolean;
+    manualRetry?: boolean;
+  }): Promise<void> {
+    this.initialize();
     if (!isSupabaseEnabled()) return;
+
+    const now = Date.now();
+    if (!options?.manualRetry && now < this.syncBackoffUntil) {
+      return;
+    }
+    if (
+      !options?.force &&
+      !options?.manualRetry &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
+    if (
+      !options?.force &&
+      !options?.manualRetry &&
+      this.lastAuditSyncedAt > 0 &&
+      now - this.lastAuditSyncedAt < this.MIN_AUDIT_SYNC_COOLDOWN_MS
+    ) {
+      return;
+    }
+    if (this.isAuditSyncing && this.auditSyncPromise) {
+      return this.auditSyncPromise;
+    }
+
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    this.isAuditSyncing = true;
+    this.auditSyncPromise = (async () => {
+      try {
+        const { data: remoteLogs, error: logErr } = await client
+          .from('audit_logs')
+          .select('*')
+          .not('id', 'like', 'sys-%')
+          .order('timestamp', { ascending: false })
+          .limit(AUDIT_LOG_MAX_COUNT + 50);
+
+        if (logErr) {
+          this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+          console.warn('Supabase audit sync skipped (circuit breaker activated):', logErr.message);
+          return;
+        }
+
+        const retentionCutoffMs =
+          Date.now() - AUDIT_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+        const idsToPrune: string[] = [];
+        const retainedRows: any[] = [];
+
+        for (const row of remoteLogs || []) {
+          if (isSystemAuditStoreRow(row.id, row.entity_title)) {
+            continue;
+          }
+          const isTaskDeleteTombstone =
+            row.entity_type === 'task' && row.action === 'DELETE';
+
+          if (isNoiseAuditLogRow(row.action, row.entity_type)) {
+            idsToPrune.push(String(row.id));
+            continue;
+          }
+
+          const rowTimeMs = new Date(row.timestamp).getTime();
+          const isExpired =
+            Number.isFinite(rowTimeMs) && rowTimeMs < retentionCutoffMs;
+          const isOverLimit = retainedRows.length >= AUDIT_LOG_MAX_COUNT;
+
+          if (isExpired || isOverLimit) {
+            if (!isTaskDeleteTombstone) {
+              idsToPrune.push(String(row.id));
+            }
+            continue;
+          }
+
+          retainedRows.push(row);
+        }
+
+        if (idsToPrune.length > 0) {
+          for (let i = 0; i < idsToPrune.length; i += 100) {
+            const batchIds = idsToPrune.slice(i, i + 100);
+            client
+              .from('audit_logs')
+              .delete()
+              .in('id', batchIds)
+              .then(({ error }) => {
+                if (error) console.warn('Supabase audit prune note:', error.message);
+              });
+          }
+        }
+
+        const mappedLogs: AuditLog[] = retainedRows.map((row) => ({
+          id: row.id,
+          entityType: row.entity_type,
+          entityId: row.entity_id,
+          entityTitle: row.entity_title,
+          action: row.action,
+          actorId: row.actor_id,
+          actorName: row.actor_name,
+          actorRole: row.actor_role,
+          timestamp: row.timestamp,
+          summary: row.summary,
+        }));
+
+        this.writeStorageIfChanged(
+          STORAGE_KEYS.AUDIT_LOGS,
+          mappedLogs,
+          'ds-portal-audit-updated'
+        );
+        this.lastAuditSyncedAt = Date.now();
+      } catch (e) {
+        this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+        console.warn('Supabase audit sync error:', e);
+      } finally {
+        this.isAuditSyncing = false;
+        this.auditSyncPromise = null;
+      }
+    })();
+
+    return this.auditSyncPromise;
+  }
+
+  // --- Supabase 클라우드 DB 온디맨드 동기화 (쿨다운 · 비가시 탭 차단 · 402 서킷 브레이커 · 변경분만 이벤트 발행) ---
+  public static async syncFromSupabase(options?: {
+    force?: boolean;
+    manualRetry?: boolean;
+    includeAuditLogs?: boolean;
+  }): Promise<void> {
+    this.initialize();
+    if (!isSupabaseEnabled()) return;
+
+    const now = Date.now();
+    // 1) 402 Quota / 네트워크 장애 서킷 브레이커 작동 중이면 즉시 중단하여 연쇄 요청 차단
+    if (!options?.manualRetry && now < this.syncBackoffUntil) {
+      return;
+    }
+
+    // 2) 백그라운드(숨김) 탭 상태에서는 자동 동기화 원천 차단
+    if (
+      !options?.force &&
+      !options?.manualRetry &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
+
+    // 3) 진행 중인 동기화 Promise 공유
     if (this.isSyncing && this.syncPromise) {
       return this.syncPromise;
     }
+
+    // 4) 최소 쿨다운(60초) 이내 중복 호출 원천 차단
+    if (
+      !options?.force &&
+      !options?.manualRetry &&
+      this.lastSyncedAt > 0 &&
+      now - this.lastSyncedAt < this.MIN_SYNC_COOLDOWN_MS
+    ) {
+      if (options?.includeAuditLogs) {
+        await this.syncAuditLogsFromSupabase();
+      }
+      return;
+    }
+
     const client = getSupabaseClient();
     if (!client) return;
 
     this.isSyncing = true;
     this.syncPromise = (async () => {
       try {
-        // 0. users 동기화 (클라우드 회원 DB - 로컬 가입 회원 안전 병합 및 원격 자동 푸시)
-        const { data: remoteUsers, error: userErr } = await client.from('users').select('*').order('created_at', { ascending: true });
-        if (!userErr && remoteUsers && remoteUsers.length > 0) {
+        // 0. users 동기화 + Fail-Fast 검사 (402 Egress 초과 등 오류 발생 시 나머지 쿼리 즉시 중단)
+        const { data: remoteUsers, error: userErr } = await client
+          .from('users')
+          .select('*')
+          .order('created_at', { ascending: true });
+
+        if (userErr) {
+          this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+          console.warn(
+            'Supabase sync aborted early (circuit breaker set for 5m):',
+            userErr.message
+          );
+          return;
+        }
+
+        if (remoteUsers && remoteUsers.length > 0) {
           this.recoverPollutedLegacySession();
           const localUsers = safeJsonParse<User[]>(localStorage.getItem(STORAGE_KEYS.USERS), []);
           const prevCurrentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
@@ -1522,522 +1739,515 @@ export class PlanningStorageService {
             const key = localUser.name.trim();
             if (!userMap.has(key)) {
               userMap.set(key, localUser);
-              this.pushUserToRemote(localUser);
+              void this.pushUserToRemote(localUser);
             } else {
               const remoteUser = userMap.get(key)!;
               if (!remoteUser.password && localUser.password) {
                 remoteUser.password = localUser.password;
-                this.pushUserToRemote(remoteUser);
+                void this.pushUserToRemote(remoteUser);
               }
             }
           }
 
           const mergedUsers = Array.from(userMap.values());
-          localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(mergedUsers));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('ds-portal-users-updated'));
-          }
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.USERS,
+            mergedUsers,
+            'ds-portal-users-updated'
+          );
 
           // 로그인된 사용자 세션 ID가 이름 기준으로 매칭되는 원격 회원 ID로 갱신되어야 하는 경우 보정
           if (this.isLoggedIn() && prevCurrentUser) {
             const matchedMerged = mergedUsers.find((u) => u.name.trim() === prevCurrentUser.name.trim());
             if (matchedMerged) {
-              localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, matchedMerged.id);
-              localStorage.setItem(STORAGE_KEYS.CURRENT_USER_SNAPSHOT, JSON.stringify(matchedMerged));
+              if (localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID) !== matchedMerged.id) {
+                localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, matchedMerged.id);
+              }
+              this.writeStorageIfChanged(STORAGE_KEYS.CURRENT_USER_SNAPSHOT, matchedMerged);
             }
           }
         }
 
-      // 1. tasks 동기화 (로컬 데이터 보존 및 원격/Notion 삭제 항목 정리)
-      const [{ data: remoteTasks, error: taskErr }, { data: remoteDeleteLogs }] = await Promise.all([
-        client.from('tasks').select('*'),
-        client
-          .from('audit_logs')
-          .select('entity_id')
-          .eq('entity_type', 'task')
-          .eq('action', 'DELETE'),
-      ]);
-      if (!taskErr && remoteTasks) {
-        const deletedTaskIds = new Set<string>(
-          (remoteDeleteLogs || []).map((row: any) => String(row.entity_id || ''))
-        );
-        const SUPERSEDED_MANUAL_TASK_IDS = new Set([
-          // 디자인 구 수기 등록 6건
-          'task-mvyiimh8-qp6sq',
-          'task-mvyifvxj-u3ajq',
-          'task-mvpzirjl-ji6dz',
-          'task-mvowcjk1-vycle',
-          'task-mvowbzus-ahlsu',
-          'task-mvk8olb8-z6sqd',
-          // 퍼블리싱 구 수기 등록 17건 (Notion 원본 과제로 통합 대체됨)
-          'task-mw07wx9y-qj1ri',
-          'task-mw07we5u-5j3gf',
-          'task-mw07vop4-ehgh4',
-          'task-mw07ulct-bx6n9',
-          'task-mw07t7ws-g881o',
-          'task-mw07twhn-8yqxt',
-          'task-mw07iwf3-2wsmj',
-          'task-mw07ha9v-nwa0p',
-          'task-mw07gkqd-jsy3t',
-          'task-mw07fdc8-hy2vg',
-          'task-mw07dwff-2lo18',
-          'task-mw07ckeq-frl6e',
-          'task-mw07bpxz-5hjc0',
-          'task-mw07ay8l-ftqdx',
-          'task-mw075vzi-mlwsa',
-          'task-mw077vd8-8jx92',
-          'task-mw079msk-vkmyz',
+        // 1. 핵심 테이블 및 단일 통합 삭제 로그 · 시스템 스토어 병렬 조회 (기존 audit_logs 500건 중복 조회 제거)
+        const [
+          { data: remoteTasks, error: taskErr },
+          { data: remoteVac, error: vacErr },
+          { data: remoteKpis, error: kpiErr },
+          { data: remoteDeleteTombstones, error: delLogErr },
+          { data: remoteStoreRows, error: storeErr },
+        ] = await Promise.all([
+          client.from('tasks').select('*'),
+          client.from('vacations').select('*'),
+          client.from('kpis').select('*'),
+          client
+            .from('audit_logs')
+            .select('entity_type, entity_id')
+            .in('entity_type', ['task', 'kpi'])
+            .eq('action', 'DELETE'),
+          client
+            .from('audit_logs')
+            .select('id, summary')
+            .in('id', [
+              WORK_INFO_CLOUD_RECORD_ID,
+              ONBOARDING_CLOUD_RECORD_ID,
+              POLICY_CLOUD_RECORD_ID,
+              KPI_CLOUD_RECORD_ID,
+              KPI_SCHEDULE_CLOUD_RECORD_ID,
+            ]),
         ]);
-        const filteredTasks = remoteTasks.filter(
-          (row) =>
-            !String(row.id).startsWith('task-10') &&
-            !SUPERSEDED_MANUAL_TASK_IDS.has(String(row.id))
-        );
-        const mappedRemoteTasks: TaskItem[] = filteredTasks.map((row) => {
-          const autoStatus = computeTaskStatusByDates(
-            row.start_date,
-            row.due_date,
-            getTodayDateString(),
-            (row.status as TaskStatus) || 'backlog'
+
+        if (taskErr || vacErr || kpiErr || delLogErr || storeErr) {
+          this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+          console.warn('Supabase table sync error (circuit breaker set for 5m):', {
+            taskErr: taskErr?.message,
+            vacErr: vacErr?.message,
+            kpiErr: kpiErr?.message,
+            delLogErr: delLogErr?.message,
+            storeErr: storeErr?.message,
+          });
+          return;
+        }
+
+        const deletedTaskIds = new Set<string>();
+        const deletedKpiIdSet = new Set<string>();
+        for (const row of remoteDeleteTombstones || []) {
+          const eid = String(row.entity_id || '');
+          if (!eid) continue;
+          if (row.entity_type === 'task') deletedTaskIds.add(eid);
+          if (row.entity_type === 'kpi') deletedKpiIdSet.add(eid);
+        }
+
+        // 1-A. tasks 병합
+        if (remoteTasks) {
+          const SUPERSEDED_MANUAL_TASK_IDS = new Set([
+            // 디자인 구 수기 등록 6건
+            'task-mvyiimh8-qp6sq',
+            'task-mvyifvxj-u3ajq',
+            'task-mvpzirjl-ji6dz',
+            'task-mvowcjk1-vycle',
+            'task-mvowbzus-ahlsu',
+            'task-mvk8olb8-z6sqd',
+            // 퍼블리싱 구 수기 등록 17건 (Notion 원본 과제로 통합 대체됨)
+            'task-mw07wx9y-qj1ri',
+            'task-mw07we5u-5j3gf',
+            'task-mw07vop4-ehgh4',
+            'task-mw07ulct-bx6n9',
+            'task-mw07t7ws-g881o',
+            'task-mw07twhn-8yqxt',
+            'task-mw07iwf3-2wsmj',
+            'task-mw07ha9v-nwa0p',
+            'task-mw07gkqd-jsy3t',
+            'task-mw07fdc8-hy2vg',
+            'task-mw07dwff-2lo18',
+            'task-mw07ckeq-frl6e',
+            'task-mw07bpxz-5hjc0',
+            'task-mw07ay8l-ftqdx',
+            'task-mw075vzi-mlwsa',
+            'task-mw077vd8-8jx92',
+            'task-mw079msk-vkmyz',
+          ]);
+          const filteredTasks = remoteTasks.filter(
+            (row) =>
+              !String(row.id).startsWith('task-10') &&
+              !SUPERSEDED_MANUAL_TASK_IDS.has(String(row.id))
           );
-          return {
+          const mappedRemoteTasks: TaskItem[] = filteredTasks.map((row) => {
+            const autoStatus = computeTaskStatusByDates(
+              row.start_date,
+              row.due_date,
+              getTodayDateString(),
+              (row.status as TaskStatus) || 'backlog'
+            );
+            return {
+              id: row.id,
+              title: row.title,
+              category: row.category,
+              track: (row.track as any) || '기획',
+              assigneeId: row.assignee_id,
+              assigneeName: row.assignee_name,
+              priority: row.priority,
+              status: autoStatus,
+              startDate: row.start_date || '',
+              dueDate: row.due_date || '',
+              progress: autoStatus === 'done' ? 100 : Number(row.progress || 0),
+              description: row.description || '',
+              links: row.links || [],
+              attachments: Array.isArray(row.attachments) ? row.attachments : [],
+              workspaceProjectId: row.workspace_project_id || undefined,
+              period: row.period || undefined,
+              notionUrl: row.notion_url || undefined,
+              figmaUrl: row.figma_url || undefined,
+              jiraUrl: row.jira_url || undefined,
+              artifactUrl: row.artifact_url || undefined,
+              themeIndex: row.theme_index !== undefined ? Number(row.theme_index) : undefined,
+              version: row.version || '0.1',
+              createdBy: row.created_by,
+              createdAt: row.created_at,
+              updatedBy: row.updated_by,
+              updatedAt: row.updated_at,
+            };
+          });
+
+          const remoteIdSet = new Set<string>(mappedRemoteTasks.map((r) => String(r.id)));
+
+          const localTasks = safeJsonParse<TaskItem[]>(localStorage.getItem(STORAGE_KEYS.TASKS), []).filter(
+            (t) => {
+              const tid = String(t.id);
+              if (tid.startsWith('task-10') || SUPERSEDED_MANUAL_TASK_IDS.has(tid)) {
+                return false;
+              }
+              if (!remoteIdSet.has(tid)) {
+                const isRemoteDeletedOrNotionSynced =
+                  deletedTaskIds.has(tid) || tid.startsWith('notion-') || Boolean(t.notionUrl);
+                if (isRemoteDeletedOrNotionSynced) {
+                  return false;
+                }
+              }
+              return true;
+            }
+          );
+
+          const taskMap = new Map<string, TaskItem>();
+          localTasks.forEach((t) => {
+            const autoStatus = computeTaskStatusByDates(
+              t.startDate,
+              t.dueDate,
+              getTodayDateString(),
+              t.status
+            );
+            taskMap.set(t.id, {
+              ...t,
+              startDate: t.startDate || '',
+              dueDate: t.dueDate || '',
+              status: autoStatus,
+              progress: autoStatus === 'done' ? 100 : t.progress,
+            });
+          });
+
+          mappedRemoteTasks.forEach((remote) => {
+            const local = taskMap.get(remote.id);
+            taskMap.set(remote.id, {
+              ...remote,
+              track: remote.track || local?.track || '기획',
+              attachments:
+                Array.isArray(remote.attachments) && remote.attachments.length > 0
+                  ? remote.attachments
+                  : local?.attachments || [],
+            });
+          });
+
+          const mergedTasks = Array.from(taskMap.values());
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.TASKS,
+            mergedTasks,
+            'ds-portal-tasks-updated'
+          );
+
+          for (const localTask of localTasks) {
+            if (!remoteIdSet.has(String(localTask.id))) {
+              void this.pushTaskToRemote(localTask);
+            }
+          }
+        }
+
+        // 2. vacations 병합
+        if (remoteVac) {
+          const filteredVac = remoteVac.filter((row) => !String(row.id).startsWith('vac-20'));
+          const mappedRemoteVac: VacationItem[] = filteredVac.map((row) => ({
             id: row.id,
-            title: row.title,
-            category: row.category,
-            track: (row.track as any) || '기획',
-            assigneeId: row.assignee_id,
-            assigneeName: row.assignee_name,
-            priority: row.priority,
-            status: autoStatus,
-            startDate: row.start_date || '',
-            dueDate: row.due_date || '',
-            progress: autoStatus === 'done' ? 100 : Number(row.progress || 0),
-            description: row.description || '',
-            links: row.links || [],
-            attachments: Array.isArray(row.attachments) ? row.attachments : [],
-            workspaceProjectId: row.workspace_project_id || undefined,
-            period: row.period || undefined,
-            notionUrl: row.notion_url || undefined,
-            figmaUrl: row.figma_url || undefined,
-            jiraUrl: row.jira_url || undefined,
-            artifactUrl: row.artifact_url || undefined,
-            themeIndex: row.theme_index !== undefined ? Number(row.theme_index) : undefined,
-            version: row.version || '0.1',
+            userId: row.user_id,
+            userName: row.user_name,
+            department: row.department,
+            type: row.type,
+            startDate: row.start_date,
+            endDate: row.end_date,
+            deputyId: row.deputy_id,
+            deputyName: row.deputy_name,
+            contact: row.contact || '',
+            notes: row.notes || '',
             createdBy: row.created_by,
             createdAt: row.created_at,
             updatedBy: row.updated_by,
             updatedAt: row.updated_at,
-          };
-        });
+          }));
 
-        const remoteIdSet = new Set<string>(mappedRemoteTasks.map((r) => String(r.id)));
-
-        // 로컬에 등록된 기존 데이터 보호 및 원격 삭제(Notion 휴지통 이동 포함) 항목 제외
-        const localTasks = safeJsonParse<TaskItem[]>(localStorage.getItem(STORAGE_KEYS.TASKS), []).filter(
-          (t) => {
-            const tid = String(t.id);
-            if (tid.startsWith('task-10') || SUPERSEDED_MANUAL_TASK_IDS.has(tid)) {
-              return false;
-            }
-            if (!remoteIdSet.has(tid)) {
-              const isRemoteDeletedOrNotionSynced =
-                deletedTaskIds.has(tid) || tid.startsWith('notion-') || Boolean(t.notionUrl);
-              if (isRemoteDeletedOrNotionSynced) {
-                return false;
-              }
-            }
-            return true;
-          }
-        );
-
-        const taskMap = new Map<string, TaskItem>();
-        // 1-1. 로컬 데이터 먼저 맵에 등록 (사용자가 새로 등록한 미동기화 작업 보존)
-        localTasks.forEach((t) => {
-          const autoStatus = computeTaskStatusByDates(
-            t.startDate,
-            t.dueDate,
-            getTodayDateString(),
-            t.status
+          const localVac = safeJsonParse<VacationItem[]>(localStorage.getItem(STORAGE_KEYS.VACATIONS), []).filter(
+            (v) => !String(v.id).startsWith('vac-20')
           );
-          taskMap.set(t.id, {
-            ...t,
-            startDate: t.startDate || '',
-            dueDate: t.dueDate || '',
-            status: autoStatus,
-            progress: autoStatus === 'done' ? 100 : t.progress,
-          });
-        });
+          const vacMap = new Map<string, VacationItem>();
+          localVac.forEach((v) => vacMap.set(v.id, v));
+          mappedRemoteVac.forEach((r) => vacMap.set(r.id, r));
 
-        // 1-2. 원격 데이터 병합 (원격 정보 갱신, 단 로컬의 track 및 attachments 정보 보존)
-        mappedRemoteTasks.forEach((remote) => {
-          const local = taskMap.get(remote.id);
-          taskMap.set(remote.id, {
-            ...remote,
-            track: remote.track || local?.track || '기획',
-            attachments:
-              Array.isArray(remote.attachments) && remote.attachments.length > 0
-                ? remote.attachments
-                : local?.attachments || [],
-          });
-        });
-
-        const mergedTasks = Array.from(taskMap.values());
-        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(mergedTasks));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('ds-portal-tasks-updated'));
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.VACATIONS,
+            Array.from(vacMap.values()),
+            'ds-portal-vacations-updated'
+          );
         }
 
-        // 1-3. 로컬에만 있고 원격에 아직 반영 안 된 신규 항목이 있으면 자동 백그라운드 푸시
-        for (const localTask of localTasks) {
-          if (!remoteIdSet.has(String(localTask.id))) {
-            this.pushTaskToRemote(localTask);
+        // 3. kpis 및 시스템 스토어(업무정보·온보딩·정책서·KPI확장·KPI일정) 통합 병합
+        const mergePeerReviewLists = (
+          listA: KpiPeerReview[] = [],
+          listB: KpiPeerReview[] = []
+        ): KpiPeerReview[] => {
+          const byReviewer = new Map<string, KpiPeerReview>();
+          for (const r of [...listA, ...listB]) {
+            if (!r) continue;
+            const key = String(r.reviewerId || r.id || '');
+            if (!key) continue;
+            const prev = byReviewer.get(key);
+            const prevTs = prev?.submittedAt ? new Date(prev.submittedAt).getTime() : 0;
+            const nextTs = r.submittedAt ? new Date(r.submittedAt).getTime() : 0;
+            if (!prev || nextTs >= prevTs) {
+              byReviewer.set(key, { ...r, reviewerName: '익명 동료' });
+            }
           }
-        }
-      }
-
-      // 2. vacations 동기화 (로컬 데이터 안전 병합)
-      const { data: remoteVac, error: vacErr } = await client.from('vacations').select('*');
-      if (!vacErr && remoteVac) {
-        const filteredVac = remoteVac.filter((row) => !String(row.id).startsWith('vac-20'));
-        const mappedRemoteVac: VacationItem[] = filteredVac.map((row) => ({
-          id: row.id,
-          userId: row.user_id,
-          userName: row.user_name,
-          department: row.department,
-          type: row.type,
-          startDate: row.start_date,
-          endDate: row.end_date,
-          deputyId: row.deputy_id,
-          deputyName: row.deputy_name,
-          contact: row.contact || '',
-          notes: row.notes || '',
-          createdBy: row.created_by,
-          createdAt: row.created_at,
-          updatedBy: row.updated_by,
-          updatedAt: row.updated_at,
-        }));
-
-        const localVac = safeJsonParse<VacationItem[]>(localStorage.getItem(STORAGE_KEYS.VACATIONS), []).filter(
-          (v) => !String(v.id).startsWith('vac-20')
-        );
-        const vacMap = new Map<string, VacationItem>();
-        localVac.forEach((v) => vacMap.set(v.id, v));
-        mappedRemoteVac.forEach((r) => vacMap.set(r.id, r));
-
-        localStorage.setItem(STORAGE_KEYS.VACATIONS, JSON.stringify(Array.from(vacMap.values())));
-      }
-
-      // 3. kpis 동기화 (타임스탬프 비교 및 자가·다면평가 유실 방지 안전 병합)
-      const [{ data: remoteKpis, error: kpiErr }, { data: deletedKpiLogs }] = await Promise.all([
-        client.from('kpis').select('*'),
-        client
-          .from('audit_logs')
-          .select('entity_id, timestamp')
-          .eq('entity_type', 'kpi')
-          .eq('action', 'DELETE'),
-      ]);
-
-      const deletedKpiIdSet = new Set<string>(
-        (deletedKpiLogs || []).map((l) => String(l.entity_id || '')).filter(Boolean)
-      );
-
-      const mergePeerReviewLists = (
-        listA: KpiPeerReview[] = [],
-        listB: KpiPeerReview[] = []
-      ): KpiPeerReview[] => {
-        const byReviewer = new Map<string, KpiPeerReview>();
-        for (const r of [...listA, ...listB]) {
-          if (!r) continue;
-          const key = String(r.reviewerId || r.id || '');
-          if (!key) continue;
-          const prev = byReviewer.get(key);
-          const prevTs = prev?.submittedAt ? new Date(prev.submittedAt).getTime() : 0;
-          const nextTs = r.submittedAt ? new Date(r.submittedAt).getTime() : 0;
-          if (!prev || nextTs >= prevTs) {
-            byReviewer.set(key, { ...r, reviewerName: '익명 동료' });
-          }
-        }
-        return Array.from(byReviewer.values());
-      };
-
-      const mergeTwoKpiItems = (base: KpiItem, incoming: KpiItem): KpiItem => {
-        const baseTs = base.updatedAt ? new Date(base.updatedAt).getTime() : 0;
-        const incTs = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : 0;
-        const primary = incTs >= baseTs ? incoming : base;
-        const secondary = incTs >= baseTs ? base : incoming;
-
-        const mergedPeers = mergePeerReviewLists(secondary.peerReviews, primary.peerReviews);
-        const computedPeerAvg =
-          mergedPeers.length > 0
-            ? Number(
-                (
-                  mergedPeers.reduce(
-                    (sum, r) => sum + (Number(r.scoreCollaboration) + Number(r.scoreQuality)) / 2,
-                    0
-                  ) / mergedPeers.length
-                ).toFixed(1)
-              )
-            : primary.peerAvgScore ?? secondary.peerAvgScore;
-
-        const primarySelfEval = (primary.selfEvaluation || '').trim();
-        const secondarySelfEval = (secondary.selfEvaluation || '').trim();
-        const resolvedSelfEval = primarySelfEval || secondarySelfEval;
-        const resolvedSelfScore =
-          primary.selfScore ?? secondary.selfScore ?? (resolvedSelfEval ? 4 : undefined);
-
-        const primaryLinks = Array.isArray(primary.linkedTaskIds) ? primary.linkedTaskIds : [];
-        const secondaryLinks = Array.isArray(secondary.linkedTaskIds) ? secondary.linkedTaskIds : [];
-
-        return {
-          ...secondary,
-          ...primary,
-          track: primary.track || secondary.track || resolveMemberDefaultTrackForStorage(primary.ownerName),
-          ownerId: primary.ownerId || secondary.ownerId,
-          selfEvaluation: resolvedSelfEval,
-          selfScore: resolvedSelfScore,
-          leaderScore: primary.leaderScore ?? secondary.leaderScore,
-          leaderGrade: primary.leaderGrade ?? secondary.leaderGrade,
-          leaderComment: primary.leaderComment || secondary.leaderComment,
-          leaderEvaluatorName: primary.leaderEvaluatorName || secondary.leaderEvaluatorName,
-          leaderEvaluatedAt: primary.leaderEvaluatedAt || secondary.leaderEvaluatedAt,
-          directorScore: primary.directorScore ?? secondary.directorScore,
-          directorGrade: primary.directorGrade ?? secondary.directorGrade,
-          directorComment: primary.directorComment || secondary.directorComment,
-          directorEvaluatorName: primary.directorEvaluatorName || secondary.directorEvaluatorName,
-          directorEvaluatedAt: primary.directorEvaluatedAt || secondary.directorEvaluatedAt,
-          finalEvaluation: primary.finalEvaluation || secondary.finalEvaluation,
-          linkedTaskIds: primaryLinks.length > 0 ? primaryLinks : secondaryLinks,
-          peerReviews: mergedPeers,
-          peerAvgScore: computedPeerAvg,
+          return Array.from(byReviewer.values());
         };
-      };
 
-      if (!kpiErr && remoteKpis) {
-        const validQuarterSet = new Set(['Q1', 'Q2', 'Q3', 'Q4']);
-        const filteredKpis = remoteKpis.filter(
-          (row) =>
-            !String(row.id).startsWith('kpi-30') &&
-            validQuarterSet.has(String(row.quarter || '')) &&
-            !deletedKpiIdSet.has(String(row.id))
-        );
-        const mappedRemoteKpis: KpiItem[] = filteredKpis.map((row) => ({
-          id: row.id,
-          year: Number(row.year),
-          quarter: row.quarter as KpiQuarter,
-          targetScope: row.target_scope,
-          ownerId: row.owner_id || undefined,
-          ownerName: row.owner_name,
-          track: row.track || resolveMemberDefaultTrackForStorage(row.owner_name),
-          title: row.title,
-          targetMetric: row.target_metric,
-          targetValue: row.target_value,
-          currentValue: row.current_value || '',
-          weight: Number(row.weight || 0),
-          achievementRate: Number(row.achievement_rate || 0),
-          status: row.status,
-          stage: row.stage || (row.status === 'planning' ? 'draft' : 'aligned'),
-          checkins: Array.isArray(row.checkins) ? row.checkins : [],
-          peerReviews: Array.isArray(row.peer_reviews) ? row.peer_reviews : [],
-          peerAvgScore: row.peer_avg_score ? Number(row.peer_avg_score) : undefined,
-          selfEvaluation: row.self_evaluation || '',
-          selfScore: row.self_score ? Number(row.self_score) : undefined,
-          leaderScore: row.leader_score ? Number(row.leader_score) : undefined,
-          leaderGrade: row.leader_grade || undefined,
-          leaderComment: row.leader_comment || undefined,
-          leaderEvaluatedAt: row.leader_evaluated_at || undefined,
-          directorScore: row.director_score ? Number(row.director_score) : undefined,
-          directorGrade: row.director_grade || undefined,
-          directorComment: row.director_comment || undefined,
-          directorEvaluatedAt: row.director_evaluated_at || undefined,
-          finalEvaluation: row.final_evaluation || '',
-          evaluatorName: row.evaluator_name || '',
-          createdBy: row.created_by,
-          createdAt: row.created_at,
-          updatedBy: row.updated_by,
-          updatedAt: row.updated_at,
-        }));
+        const mergeTwoKpiItems = (base: KpiItem, incoming: KpiItem): KpiItem => {
+          const baseTs = base.updatedAt ? new Date(base.updatedAt).getTime() : 0;
+          const incTs = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : 0;
+          const primary = incTs >= baseTs ? incoming : base;
+          const secondary = incTs >= baseTs ? base : incoming;
 
-        const remoteKpiIdSet = new Set<string>(mappedRemoteKpis.map((r) => String(r.id)));
-        const localKpis = safeJsonParse<KpiItem[]>(localStorage.getItem(STORAGE_KEYS.KPIS), []).filter(
-          (k) =>
-            !String(k.id).startsWith('kpi-30') &&
-            validQuarterSet.has(String(k.quarter || '')) &&
-            !deletedKpiIdSet.has(String(k.id)) &&
-            remoteKpiIdSet.has(String(k.id))
-        );
-        const kpiMap = new Map<string, KpiItem>();
-        mappedRemoteKpis.forEach((r) => kpiMap.set(r.id, r));
-        localKpis.forEach((k) => {
-          const remote = kpiMap.get(k.id);
-          kpiMap.set(k.id, remote ? mergeTwoKpiItems(remote, k) : k);
-        });
+          const mergedPeers = mergePeerReviewLists(secondary.peerReviews, primary.peerReviews);
+          const computedPeerAvg =
+            mergedPeers.length > 0
+              ? Number(
+                  (
+                    mergedPeers.reduce(
+                      (sum, r) => sum + (Number(r.scoreCollaboration) + Number(r.scoreQuality)) / 2,
+                      0
+                    ) / mergedPeers.length
+                  ).toFixed(1)
+                )
+              : primary.peerAvgScore ?? secondary.peerAvgScore;
 
-        localStorage.setItem(STORAGE_KEYS.KPIS, JSON.stringify(Array.from(kpiMap.values())));
-      }
+          const primarySelfEval = (primary.selfEvaluation || '').trim();
+          const secondarySelfEval = (secondary.selfEvaluation || '').trim();
+          const resolvedSelfEval = primarySelfEval || secondarySelfEval;
+          const resolvedSelfScore =
+            primary.selfScore ?? secondary.selfScore ?? (resolvedSelfEval ? 4 : undefined);
 
-      // 4. audit_logs, 업무 관련 정보(work_infos), 온보딩, 정책서, KPI 확장 데이터 동기화 + 감사 로그 자동 보관 정리
-      const [{ data: remoteLogs, error: logErr }, { data: remoteStoreRows }] = await Promise.all([
-        client.from('audit_logs').select('*').order('timestamp', { ascending: false }).limit(500),
-        client
-          .from('audit_logs')
-          .select('*')
-          .in('id', [
-            WORK_INFO_CLOUD_RECORD_ID,
-            ONBOARDING_CLOUD_RECORD_ID,
-            POLICY_CLOUD_RECORD_ID,
-            KPI_CLOUD_RECORD_ID,
-            KPI_SCHEDULE_CLOUD_RECORD_ID,
-          ]),
-      ]);
-
-      const findStoreRow = (recordId: string) =>
-        (remoteStoreRows || []).find((row) => row.id === recordId) ||
-        (remoteLogs || []).find((row) => row.id === recordId);
-
-      if (!logErr && ((remoteLogs && remoteLogs.length > 0) || (remoteStoreRows && remoteStoreRows.length > 0))) {
-        const cloudWorkInfoRow = findStoreRow(WORK_INFO_CLOUD_RECORD_ID);
-        if (cloudWorkInfoRow && typeof cloudWorkInfoRow.summary === 'string') {
-          const parsedWorkInfos = safeJsonParse<WorkInfoItem[]>(cloudWorkInfoRow.summary, []);
-          if (Array.isArray(parsedWorkInfos) && parsedWorkInfos.length > 0) {
-            localStorage.setItem(STORAGE_KEYS.WORK_INFOS, JSON.stringify(parsedWorkInfos));
-          }
-        }
-
-        const cloudOnboardingRow = findStoreRow(ONBOARDING_CLOUD_RECORD_ID);
-        if (cloudOnboardingRow && typeof cloudOnboardingRow.summary === 'string') {
-          const parsedOnboarding = safeJsonParse<OnboardingChecklistItem[]>(cloudOnboardingRow.summary, []);
-          if (Array.isArray(parsedOnboarding) && parsedOnboarding.length > 0) {
-            localStorage.setItem(STORAGE_KEYS.ONBOARDING_ITEMS, JSON.stringify(parsedOnboarding));
-          }
-        }
-
-        const cloudPolicyRow = findStoreRow(POLICY_CLOUD_RECORD_ID);
-        if (cloudPolicyRow && typeof cloudPolicyRow.summary === 'string') {
-          const parsedPolicies = safeJsonParse<SisunPolicyItem[]>(cloudPolicyRow.summary, []);
-          if (Array.isArray(parsedPolicies) && parsedPolicies.length > 0) {
-            localStorage.setItem(STORAGE_KEYS.POLICY_ITEMS, JSON.stringify(parsedPolicies));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('ds-portal-policies-updated'));
-            }
-          }
-        }
-
-        const cloudKpiRow = findStoreRow(KPI_CLOUD_RECORD_ID);
-        if (cloudKpiRow && typeof cloudKpiRow.summary === 'string') {
-          const validQuarterSet = new Set(['Q1', 'Q2', 'Q3', 'Q4']);
-          const parsedExtendedKpis = safeJsonParse<KpiItem[]>(cloudKpiRow.summary, []).filter(
-            (k) =>
-              validQuarterSet.has(String(k.quarter || '')) &&
-              !deletedKpiIdSet.has(String(k.id))
-          );
-          const currentKpis = safeJsonParse<KpiItem[]>(localStorage.getItem(STORAGE_KEYS.KPIS), []).filter(
-            (k) =>
-              validQuarterSet.has(String(k.quarter || '')) &&
-              !deletedKpiIdSet.has(String(k.id))
-          );
-          const mergedMap = new Map<string, KpiItem>();
-          currentKpis.forEach((k) => mergedMap.set(k.id, k));
-          parsedExtendedKpis.forEach((ext) => {
-            const existing = mergedMap.get(ext.id);
-            if (existing) {
-              mergedMap.set(ext.id, mergeTwoKpiItems(existing, ext));
-            } else if (!remoteKpis || remoteKpis.some((r) => String(r.id) === String(ext.id))) {
-              mergedMap.set(ext.id, ext);
-            }
+          const primaryLinks = Array.isArray(primary.linkedTaskIds) ? primary.linkedTaskIds : [];
+          const secondaryLinks = Array.isArray(secondary.linkedTaskIds) ? secondary.linkedTaskIds : [];
+          const resolvedTrack =
+            primary.track || secondary.track || resolveMemberDefaultTrackForStorage(primary.ownerName);
+          const rawSlot = resolveKpiSlotIndex({
+            slotIndex: primary.slotIndex ?? secondary.slotIndex,
+            track: resolvedTrack,
+            title: primary.title,
           });
-          localStorage.setItem(STORAGE_KEYS.KPIS, JSON.stringify(Array.from(mergedMap.values())));
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('ds-portal-kpis-updated'));
+          const normalizedSlot: 1 | 2 | 3 | undefined =
+            rawSlot === 1 || rawSlot === 2 || rawSlot === 3 ? rawSlot : undefined;
+
+          return {
+            ...secondary,
+            ...primary,
+            track: resolvedTrack,
+            slotIndex: normalizedSlot,
+            ownerId: primary.ownerId || secondary.ownerId,
+            selfEvaluation: resolvedSelfEval,
+            selfScore: resolvedSelfScore,
+            leaderScore: primary.leaderScore ?? secondary.leaderScore,
+            leaderGrade: primary.leaderGrade ?? secondary.leaderGrade,
+            leaderComment: primary.leaderComment || secondary.leaderComment,
+            leaderEvaluatorName: primary.leaderEvaluatorName || secondary.leaderEvaluatorName,
+            leaderEvaluatedAt: primary.leaderEvaluatedAt || secondary.leaderEvaluatedAt,
+            directorScore: primary.directorScore ?? secondary.directorScore,
+            directorGrade: primary.directorGrade ?? secondary.directorGrade,
+            directorComment: primary.directorComment || secondary.directorComment,
+            directorEvaluatorName: primary.directorEvaluatorName || secondary.directorEvaluatorName,
+            directorEvaluatedAt: primary.directorEvaluatedAt || secondary.directorEvaluatedAt,
+            finalEvaluation: primary.finalEvaluation || secondary.finalEvaluation,
+            linkedTaskIds: primaryLinks.length > 0 ? primaryLinks : secondaryLinks,
+            peerReviews: mergedPeers,
+            peerAvgScore: computedPeerAvg,
+          };
+        };
+
+        const findStoreRow = (recordId: string) =>
+          (remoteStoreRows || []).find((row) => row.id === recordId);
+
+        if (remoteStoreRows && remoteStoreRows.length > 0) {
+          const cloudWorkInfoRow = findStoreRow(WORK_INFO_CLOUD_RECORD_ID);
+          if (cloudWorkInfoRow && typeof cloudWorkInfoRow.summary === 'string') {
+            const parsedWorkInfos = safeJsonParse<WorkInfoItem[]>(cloudWorkInfoRow.summary, []);
+            if (Array.isArray(parsedWorkInfos) && parsedWorkInfos.length > 0) {
+              this.writeStorageIfChanged(
+                STORAGE_KEYS.WORK_INFOS,
+                parsedWorkInfos,
+                'ds-portal-work-infos-updated'
+              );
+            }
+          }
+
+          const cloudOnboardingRow = findStoreRow(ONBOARDING_CLOUD_RECORD_ID);
+          if (cloudOnboardingRow && typeof cloudOnboardingRow.summary === 'string') {
+            const parsedOnboarding = safeJsonParse<OnboardingChecklistItem[]>(
+              cloudOnboardingRow.summary,
+              []
+            );
+            if (Array.isArray(parsedOnboarding) && parsedOnboarding.length > 0) {
+              this.writeStorageIfChanged(
+                STORAGE_KEYS.ONBOARDING_ITEMS,
+                parsedOnboarding,
+                'ds-portal-onboarding-updated'
+              );
+            }
+          }
+
+          const cloudPolicyRow = findStoreRow(POLICY_CLOUD_RECORD_ID);
+          if (cloudPolicyRow && typeof cloudPolicyRow.summary === 'string') {
+            const parsedPolicies = safeJsonParse<SisunPolicyItem[]>(cloudPolicyRow.summary, []);
+            if (Array.isArray(parsedPolicies) && parsedPolicies.length > 0) {
+              this.writeStorageIfChanged(
+                STORAGE_KEYS.POLICY_ITEMS,
+                parsedPolicies,
+                'ds-portal-policies-updated'
+              );
+            }
+          }
+
+          const cloudKpiScheduleRow = findStoreRow(KPI_SCHEDULE_CLOUD_RECORD_ID);
+          if (cloudKpiScheduleRow && typeof cloudKpiScheduleRow.summary === 'string') {
+            const parsedSchedules = safeJsonParse<Record<string, KpiCycleSchedule>>(
+              cloudKpiScheduleRow.summary,
+              {}
+            );
+            if (parsedSchedules && typeof parsedSchedules === 'object') {
+              this.writeStorageIfChanged(
+                STORAGE_KEYS.KPI_SCHEDULES,
+                parsedSchedules,
+                'ds-portal-kpi-schedules-updated'
+              );
+            }
           }
         }
 
-        const cloudKpiScheduleRow = findStoreRow(KPI_SCHEDULE_CLOUD_RECORD_ID);
-        if (cloudKpiScheduleRow && typeof cloudKpiScheduleRow.summary === 'string') {
-          const parsedSchedules = safeJsonParse<Record<string, KpiCycleSchedule>>(
-            cloudKpiScheduleRow.summary,
-            {}
+        if (remoteKpis) {
+          const validQuarterSet = new Set(['Q1', 'Q2', 'Q3', 'Q4']);
+          const filteredKpis = remoteKpis.filter(
+            (row) =>
+              !String(row.id).startsWith('kpi-30') &&
+              validQuarterSet.has(String(row.quarter || '')) &&
+              !deletedKpiIdSet.has(String(row.id))
           );
-          if (parsedSchedules && typeof parsedSchedules === 'object') {
-            localStorage.setItem(STORAGE_KEYS.KPI_SCHEDULES, JSON.stringify(parsedSchedules));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('ds-portal-kpi-schedules-updated'));
-            }
+          const mappedRemoteKpis: KpiItem[] = filteredKpis.map((row) => {
+            const resolvedTrack =
+              row.track || resolveMemberDefaultTrackForStorage(row.owner_name);
+            const parsedRowSlot = Number(row.slot_index);
+            const candidateSlot: 1 | 2 | 3 | undefined =
+              parsedRowSlot === 1 || parsedRowSlot === 2 || parsedRowSlot === 3
+                ? parsedRowSlot
+                : undefined;
+            const rawSlot = resolveKpiSlotIndex({
+              slotIndex: candidateSlot,
+              track: resolvedTrack,
+              title: row.title,
+            });
+            const normalizedSlot: 1 | 2 | 3 | undefined =
+              rawSlot === 1 || rawSlot === 2 || rawSlot === 3 ? rawSlot : undefined;
+
+            return {
+              id: row.id,
+              year: Number(row.year),
+              quarter: row.quarter as KpiQuarter,
+              targetScope: row.target_scope,
+              ownerId: row.owner_id || undefined,
+              ownerName: row.owner_name,
+              track: resolvedTrack,
+              slotIndex: normalizedSlot,
+              title: row.title,
+              targetMetric: row.target_metric,
+              targetValue: row.target_value,
+              currentValue: row.current_value || '',
+              weight: Number(row.weight || 0),
+              achievementRate: Number(row.achievement_rate || 0),
+              status: row.status,
+              stage: row.stage || (row.status === 'planning' ? 'draft' : 'aligned'),
+              checkins: Array.isArray(row.checkins) ? row.checkins : [],
+              peerReviews: Array.isArray(row.peer_reviews) ? row.peer_reviews : [],
+              peerAvgScore: row.peer_avg_score ? Number(row.peer_avg_score) : undefined,
+              selfEvaluation: row.self_evaluation || '',
+              selfScore: row.self_score ? Number(row.self_score) : undefined,
+              leaderScore: row.leader_score ? Number(row.leader_score) : undefined,
+              leaderGrade: row.leader_grade || undefined,
+              leaderComment: row.leader_comment || undefined,
+              leaderEvaluatedAt: row.leader_evaluated_at || undefined,
+              directorScore: row.director_score ? Number(row.director_score) : undefined,
+              directorGrade: row.director_grade || undefined,
+              directorComment: row.director_comment || undefined,
+              directorEvaluatedAt: row.director_evaluated_at || undefined,
+              finalEvaluation: row.final_evaluation || '',
+              evaluatorName: row.evaluator_name || '',
+              createdBy: row.created_by,
+              createdAt: row.created_at,
+              updatedBy: row.updated_by,
+              updatedAt: row.updated_at,
+            };
+          });
+
+          const remoteKpiIdSet = new Set<string>(mappedRemoteKpis.map((r) => String(r.id)));
+          const localKpis = safeJsonParse<KpiItem[]>(localStorage.getItem(STORAGE_KEYS.KPIS), []).filter(
+            (k) =>
+              !String(k.id).startsWith('kpi-30') &&
+              validQuarterSet.has(String(k.quarter || '')) &&
+              !deletedKpiIdSet.has(String(k.id)) &&
+              remoteKpiIdSet.has(String(k.id))
+          );
+
+          const kpiMap = new Map<string, KpiItem>();
+          mappedRemoteKpis.forEach((r) => kpiMap.set(r.id, r));
+          localKpis.forEach((k) => {
+            const remote = kpiMap.get(k.id);
+            kpiMap.set(k.id, remote ? mergeTwoKpiItems(remote, k) : k);
+          });
+
+          const cloudKpiRow = findStoreRow(KPI_CLOUD_RECORD_ID);
+          if (cloudKpiRow && typeof cloudKpiRow.summary === 'string') {
+            const parsedExtendedKpis = safeJsonParse<KpiItem[]>(cloudKpiRow.summary, []).filter(
+              (k) =>
+                validQuarterSet.has(String(k.quarter || '')) &&
+                !deletedKpiIdSet.has(String(k.id))
+            );
+            parsedExtendedKpis.forEach((ext) => {
+              const existing = kpiMap.get(ext.id);
+              if (existing) {
+                kpiMap.set(ext.id, mergeTwoKpiItems(existing, ext));
+              } else if (remoteKpiIdSet.has(String(ext.id))) {
+                kpiMap.set(ext.id, ext);
+              }
+            });
           }
+
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.KPIS,
+            Array.from(kpiMap.values()),
+            'ds-portal-kpis-updated'
+          );
         }
 
-        const retentionCutoffMs =
-          Date.now() - AUDIT_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-        const idsToPrune: string[] = [];
-        const retainedRows: any[] = [];
+        // 원격 회원·스케줄 동기화 완료 직후 도래한 분기의 팀원별 3대 표준 KPI 자동 생성·보정
+        this.ensureAutoQuarterlyKpis({ syncRemote: true });
 
-        for (const row of remoteLogs || []) {
-          if (isSystemAuditStoreRow(row.id, row.entity_title)) {
-            continue;
-          }
-          const isTaskDeleteTombstone =
-            row.entity_type === 'task' && row.action === 'DELETE';
+        this.lastSyncedAt = Date.now();
+        this.syncBackoffUntil = 0;
 
-          // 1) 단순 로그인·로그아웃 및 온보딩 체크 토글 노이즈 로그는 즉시 정리 대상
-          if (isNoiseAuditLogRow(row.action, row.entity_type)) {
-            idsToPrune.push(String(row.id));
-            continue;
-          }
-
-          const rowTimeMs = new Date(row.timestamp).getTime();
-          const isExpired =
-            Number.isFinite(rowTimeMs) && rowTimeMs < retentionCutoffMs;
-          const isOverLimit = retainedRows.length >= AUDIT_LOG_MAX_COUNT;
-
-          // 2) 최근 90일 초과 또는 최대 300건 초과 로그는 정리 (단, 업무 삭제 동기화 키는 보존)
-          if (isExpired || isOverLimit) {
-            if (!isTaskDeleteTombstone) {
-              idsToPrune.push(String(row.id));
-            }
-            continue;
-          }
-
-          retainedRows.push(row);
+        if (options?.includeAuditLogs) {
+          await this.syncAuditLogsFromSupabase({
+            force: options.force,
+            manualRetry: options.manualRetry,
+          });
         }
-
-        if (idsToPrune.length > 0) {
-          for (let i = 0; i < idsToPrune.length; i += 100) {
-            const batchIds = idsToPrune.slice(i, i + 100);
-            client
-              .from('audit_logs')
-              .delete()
-              .in('id', batchIds)
-              .then(({ error }) => {
-                if (error) console.warn('Supabase audit prune note:', error.message);
-              });
-          }
-        }
-
-        const mappedLogs: AuditLog[] = retainedRows.map((row) => ({
-          id: row.id,
-          entityType: row.entity_type,
-          entityId: row.entity_id,
-          entityTitle: row.entity_title,
-          action: row.action,
-          actorId: row.actor_id,
-          actorName: row.actor_name,
-          actorRole: row.actor_role,
-          timestamp: row.timestamp,
-          summary: row.summary,
-        }));
-        localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(mappedLogs));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('ds-portal-audit-updated'));
-        }
+      } catch (e) {
+        this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+        console.warn('Supabase background sync skipped (circuit breaker set for 5m):', e);
+      } finally {
+        this.isSyncing = false;
+        this.syncPromise = null;
       }
-
-      // 원격 회원·스케줄 동기화 완료 직후 도래한 분기의 팀원별 3대 표준 KPI 자동 생성·보정
-      this.ensureAutoQuarterlyKpis({ syncRemote: true });
-    } catch (e) {
-      console.warn('Supabase background sync skipped (tables pending creation):', e);
-    } finally {
-      this.isSyncing = false;
-      this.syncPromise = null;
-    }
     })();
 
     return this.syncPromise;
@@ -2234,7 +2444,7 @@ export class PlanningStorageService {
     password: string;
     department: string;
   }): Promise<{ success: boolean; user?: User; message?: string }> {
-    await this.syncFromSupabase();
+    await this.syncFromSupabase({ force: true });
     const users = this.getUsers();
     const trimmedName = params.name.trim();
 
@@ -2602,7 +2812,7 @@ export class PlanningStorageService {
       return { success: false, message: '유효한 권한 등급을 선택해 주세요.' };
     }
 
-    await this.syncFromSupabase();
+    await this.syncFromSupabase({ force: true });
     const users = this.getUsers();
     const duplicate = users.find((u) => u.name.trim() === cleanName);
     if (duplicate) {
@@ -3059,7 +3269,7 @@ export class PlanningStorageService {
     }
   }
 
-  // --- Notion (Sisun-Tasks) 양방향 실시간 동기화 (Supabase Edge Function 연동) ---
+  // --- Notion (Sisun-Tasks) 양방향 실시간 동기화 (Supabase Edge Function 연동 · 쿨다운 및 서킷 브레이커 적용) ---
   public static async syncWithNotion(options?: {
     force?: boolean;
   }): Promise<{
@@ -3069,49 +3279,93 @@ export class PlanningStorageService {
     deletedTitles?: string[];
     message?: string;
   }> {
+    this.initialize();
     if (!isSupabaseEnabled()) {
       return { success: false, syncedCount: 0, message: '클라우드 DB 연결이 비활성화되어 있습니다.' };
     }
-    try {
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/notion-sync`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'pull',
-          force: Boolean(options?.force),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data?.success) {
-        return {
-          success: false,
-          syncedCount: 0,
-          message: data?.error || data?.message || 'Notion 동기화 요청에 실패했습니다.',
-        };
-      }
 
-      if (Array.isArray(data.deletedIds) && data.deletedIds.length > 0) {
-        const deletedIdSet = new Set<string>(data.deletedIds.map((id: any) => String(id)));
-        const stored = safeJsonParse<TaskItem[]>(localStorage.getItem(STORAGE_KEYS.TASKS), []);
-        const filtered = stored.filter((t) => !deletedIdSet.has(String(t.id)));
-        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(filtered));
-      }
-
-      await this.syncFromSupabase();
-      return {
-        success: true,
-        syncedCount: Number(data.syncedCount || 0),
-        deletedCount: Number(data.deletedCount || 0),
-        deletedTitles: Array.isArray(data.deletedTitles) ? data.deletedTitles : [],
-      };
-    } catch (error) {
-      console.warn('[Notion Sync] Pull error:', error);
+    const now = Date.now();
+    if (!options?.force && now < this.syncBackoffUntil) {
       return {
         success: false,
         syncedCount: 0,
-        message: error instanceof Error ? error.message : 'Notion 동기화 중 네트워크 오류가 발생했습니다.',
+        message: '클라우드 트래픽 보호 모드가 작동 중입니다. 잠시 후 다시 시도해 주세요.',
       };
     }
+
+    if (
+      !options?.force &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      return { success: true, syncedCount: 0 };
+    }
+
+    if (
+      !options?.force &&
+      this.lastNotionSyncedAt > 0 &&
+      now - this.lastNotionSyncedAt < this.MIN_NOTION_SYNC_COOLDOWN_MS
+    ) {
+      return { success: true, syncedCount: 0 };
+    }
+
+    if (this.notionSyncPromise) {
+      return this.notionSyncPromise;
+    }
+
+    this.notionSyncPromise = (async () => {
+      try {
+        const response = await fetch(`${SUPABASE_URL}/functions/v1/notion-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'pull',
+            force: Boolean(options?.force),
+          }),
+        });
+
+        if (response.status === 402 || response.status === 429 || response.status >= 500) {
+          this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+        }
+
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data?.success) {
+          return {
+            success: false,
+            syncedCount: 0,
+            message: data?.error || data?.message || 'Notion 동기화 요청에 실패했습니다.',
+          };
+        }
+
+        if (Array.isArray(data.deletedIds) && data.deletedIds.length > 0) {
+          const deletedIdSet = new Set<string>(data.deletedIds.map((id: any) => String(id)));
+          const stored = safeJsonParse<TaskItem[]>(localStorage.getItem(STORAGE_KEYS.TASKS), []);
+          const filtered = stored.filter((t) => !deletedIdSet.has(String(t.id)));
+          this.writeStorageIfChanged(STORAGE_KEYS.TASKS, filtered, 'ds-portal-tasks-updated');
+        }
+
+        this.lastNotionSyncedAt = Date.now();
+        await this.syncFromSupabase({ force: true });
+        return {
+          success: true,
+          syncedCount: Number(data.syncedCount || 0),
+          deletedCount: Number(data.deletedCount || 0),
+          deletedTitles: Array.isArray(data.deletedTitles) ? data.deletedTitles : [],
+        };
+      } catch (error) {
+        this.syncBackoffUntil = Date.now() + this.ERROR_CIRCUIT_BREAKER_MS;
+        console.warn('[Notion Sync] Pull error:', error);
+        return {
+          success: false,
+          syncedCount: 0,
+          message: error instanceof Error ? error.message : 'Notion 동기화 중 네트워크 오류가 발생했습니다.',
+        };
+      } finally {
+        this.notionSyncPromise = null;
+      }
+    })();
+
+    return this.notionSyncPromise;
   }
 
   public static async pushTaskUpdateToNotion(
@@ -3719,8 +3973,17 @@ export class PlanningStorageService {
     }
 
     if (hasChanges) {
-      localStorage.setItem(STORAGE_KEYS.KPIS, JSON.stringify(nextList));
-      if (options?.syncRemote && isSupabaseEnabled()) {
+      const changedInStorage = this.writeStorageIfChanged(
+        STORAGE_KEYS.KPIS,
+        nextList,
+        'ds-portal-kpis-updated'
+      );
+      if (
+        changedInStorage &&
+        options?.syncRemote &&
+        isSupabaseEnabled() &&
+        Date.now() >= this.syncBackoffUntil
+      ) {
         const client = getSupabaseClient();
         if (client && upsertedItems.length > 0) {
           const rows = upsertedItems.map((item) => ({
@@ -3752,9 +4015,6 @@ export class PlanningStorageService {
             });
           void this.pushExtendedKpisToRemote(nextList);
         }
-      }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('ds-portal-kpis-updated'));
       }
     }
 
@@ -4041,11 +4301,15 @@ export class PlanningStorageService {
           }
 
           mergedList = Array.from(byId.values());
-          localStorage.setItem(STORAGE_KEYS.KPIS, JSON.stringify(mergedList));
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.KPIS,
+            mergedList,
+            'ds-portal-kpis-updated'
+          );
         }
       }
 
-      await client.from('audit_logs').upsert({
+      const { error: upsertErr } = await client.from('audit_logs').upsert({
         id: KPI_CLOUD_RECORD_ID,
         entity_type: 'kpi',
         entity_id: 'sys-kpi-extended',
@@ -4057,8 +4321,8 @@ export class PlanningStorageService {
         timestamp: new Date().toISOString(),
         summary: JSON.stringify(mergedList),
       });
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('ds-portal-kpis-updated'));
+      if (upsertErr) {
+        console.warn('Supabase kpi extended upsert note:', upsertErr.message);
       }
     } catch (e) {
       console.warn('Supabase kpi extended sync note:', e);
@@ -5175,6 +5439,9 @@ export class PlanningStorageService {
     localStorage.removeItem(STORAGE_KEYS.VACATIONS);
     localStorage.removeItem(STORAGE_KEYS.KPIS);
     localStorage.removeItem(STORAGE_KEYS.AUDIT_LOGS);
+    this.isInitialized = false;
+    this.lastSyncedAt = 0;
+    this.lastAuditSyncedAt = 0;
     this.initialize();
   }
 }

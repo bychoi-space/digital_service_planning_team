@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { WorkInfoItem, User } from '../types';
 import { PlanningStorageService } from '../services/storage';
 import {
@@ -83,6 +83,13 @@ export const WorkInfoView: React.FC<WorkInfoViewProps> = ({
   const refreshItems = () => {
     setItems(PlanningStorageService.getWorkInfos());
   };
+
+  useEffect(() => {
+    window.addEventListener('ds-portal-work-infos-updated', refreshItems);
+    return () => {
+      window.removeEventListener('ds-portal-work-infos-updated', refreshItems);
+    };
+  }, []);
 
   // 현재 존재하는 모든 섹션(카테고리) 목록 추출 (기본 사항, 참고 정보 우선 정렬)
   const categories = useMemo(() => {

@@ -362,13 +362,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setTeamMembers(PlanningStorageService.getServicePlanningMembers());
   };
 
-  // 화면 진입 시 Notion (Sisun-Tasks) 자동 동기화 및 이벤트 리스너 등록
+  // 화면 진입 시 Notion (Sisun-Tasks) 온디맨드 동기화(쿨다운 보호) 및 이벤트 리스너 등록
   useEffect(() => {
     if (isPdfExport) return;
     const handleStorageUpdate = () => {
       refreshTasks();
     };
     window.addEventListener('ds-portal-tasks-updated', handleStorageUpdate);
+    window.addEventListener('ds-portal-users-updated', handleStorageUpdate);
 
     let isMounted = true;
     PlanningStorageService.syncWithNotion()
@@ -386,15 +387,16 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return () => {
       isMounted = false;
       window.removeEventListener('ds-portal-tasks-updated', handleStorageUpdate);
+      window.removeEventListener('ds-portal-users-updated', handleStorageUpdate);
     };
   }, [isPdfExport]);
 
-  // 수동 Notion · Workspace · Figma 동기화 실행
+  // 수동 Notion · Workspace · Figma 동기화 실행 (사용자 명시적 요청이므로 force 적용)
   const handleManualNotionSync = async () => {
     if (isSyncingNotion) return;
     setIsSyncingNotion(true);
     try {
-      const res = await PlanningStorageService.syncWithNotion();
+      const res = await PlanningStorageService.syncWithNotion({ force: true });
       refreshTasks();
       if (res.success) {
         const deletedNote =
@@ -449,11 +451,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
       syncToNotion: true,
     });
     setIsModalOpen(true);
-
-    // 원격 DB 최신 가입 팀원 목록 비동기 동기화
-    PlanningStorageService.syncFromSupabase().then(() => {
-      setTeamMembers(PlanningStorageService.getServicePlanningMembers());
-    });
   };
 
   // 대상 업무 데이터를 모달 폼 상태에 세팅하는 공통 함수

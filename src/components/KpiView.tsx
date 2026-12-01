@@ -177,11 +177,13 @@ export const KpiView: React.FC<KpiViewProps> = ({
     window.addEventListener('ds-portal-kpi-schedules-updated', handleScheduleStoreSync);
     window.addEventListener('ds-portal-kpis-updated', handleKpiOrTaskSync);
     window.addEventListener('ds-portal-tasks-updated', handleKpiOrTaskSync);
+    window.addEventListener('ds-portal-users-updated', handleKpiOrTaskSync);
     return () => {
       window.removeEventListener('hashchange', syncKpiRoute);
       window.removeEventListener('ds-portal-kpi-schedules-updated', handleScheduleStoreSync);
       window.removeEventListener('ds-portal-kpis-updated', handleKpiOrTaskSync);
       window.removeEventListener('ds-portal-tasks-updated', handleKpiOrTaskSync);
+      window.removeEventListener('ds-portal-users-updated', handleKpiOrTaskSync);
     };
   }, [isCrossDept, isDivisionHead, isExecutiveViewer, isPdfExport]);
 

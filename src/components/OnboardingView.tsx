@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { OnboardingChecklistItem, OnboardingPhase, User } from '../types';
 import { PlanningStorageService } from '../services/storage';
 import {
@@ -124,6 +124,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const refreshItems = () => {
     setItems(PlanningStorageService.getOnboardingItems());
   };
+
+  useEffect(() => {
+    window.addEventListener('ds-portal-onboarding-updated', refreshItems);
+    return () => {
+      window.removeEventListener('ds-portal-onboarding-updated', refreshItems);
+    };
+  }, []);
 
   // 전체 및 단계별 집계
   const summaryStats = useMemo(() => {

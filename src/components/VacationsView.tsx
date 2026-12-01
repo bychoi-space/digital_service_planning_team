@@ -333,10 +333,6 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
       attachments: [],
     });
     setIsTaskModalOpen(true);
-
-    PlanningStorageService.syncFromSupabase().then(() => {
-      setTeamMembers(PlanningStorageService.getServicePlanningMembers());
-    });
   };
 
   // 업무 상세 조회 및 수정 모달 열기 (서비스기획 업무 관리와 동일)
@@ -558,14 +554,18 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
     const handleStorageUpdate = () => {
       refreshAll();
     };
+    window.addEventListener('ds-portal-vacations-updated', handleStorageUpdate);
     window.addEventListener('ds-portal-tasks-updated', handleStorageUpdate);
     window.addEventListener('ds-portal-kpis-updated', handleStorageUpdate);
     window.addEventListener('ds-portal-kpi-schedules-updated', handleStorageUpdate);
-    PlanningStorageService.syncWithNotion();
+    window.addEventListener('ds-portal-users-updated', handleStorageUpdate);
+    void PlanningStorageService.syncWithNotion();
     return () => {
+      window.removeEventListener('ds-portal-vacations-updated', handleStorageUpdate);
       window.removeEventListener('ds-portal-tasks-updated', handleStorageUpdate);
       window.removeEventListener('ds-portal-kpis-updated', handleStorageUpdate);
       window.removeEventListener('ds-portal-kpi-schedules-updated', handleStorageUpdate);
+      window.removeEventListener('ds-portal-users-updated', handleStorageUpdate);
     };
   }, []);
 
@@ -597,10 +597,6 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
       notes: '',
     });
     setIsVacationModalOpen(true);
-
-    PlanningStorageService.syncFromSupabase().then(() => {
-      setTeamMembers(PlanningStorageService.getServicePlanningMembers());
-    });
   };
 
   // 모달 열기 (휴가 수정 or 상세)
