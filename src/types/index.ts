@@ -263,14 +263,14 @@ export interface PolicyRuleRow {
 
 export interface SisunPolicyItem extends AuditBase {
   domain: PolicyDomain;           // 7대 도메인 분류
-  subCategory: string;            // 중분류 (예: '멤버십 등급 산정', '반품/교환 배송비')
+  subCategory?: string;           // 하위 호환성 옵셔널 중분류
   code: string;                   // 정책 코드 (예: 'POL-PRD-001', 'POL-CLM-002')
   title: string;                  // 정책명
-  summary: string;                // 핵심 정책 한 줄 요약
-  description: string;            // 정책 배경 및 프론트 노출 기준 설명
+  summary?: string;               // 하위 호환성 옵셔널 요약
+  description?: string;           // 하위 호환성 옵셔널 설명
   rules: PolicyRuleRow[];         // 세부 기준 표 (조건별/단계별 규칙)
   attachments?: TaskAttachment[]; // 첨부 파일 목록 (MS Office 정책서, PDF 등)
-  frontScreenPath?: string;       // 시선닷컴 실제 적용 경로 (예: 'https://sisun.com/about/gradeText')
+  frontScreenPath?: string;       // 시선닷컴 실제 적용 경로
   workspaceUrl?: string;          // 연관 기획서 뷰어 URL
   status: 'active' | 'updated';   // 운영중 / 최근개편
   sortOrder: number;              // 도메인 내 노출 순서
