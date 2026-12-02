@@ -84,6 +84,7 @@ const POLICY_DOMAIN_OPTIONS: { domain: PolicyDomain; label: string }[] = [
   { domain: 'claim', label: '클레임' },
   { domain: 'search', label: '검색' },
   { domain: 'common', label: '공통' },
+  { domain: 'alimtalk', label: '알림톡' },
 ];
 
 function buildMenuGroups(currentUser: User): PdfMenuGroup[] {

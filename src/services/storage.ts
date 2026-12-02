@@ -52,7 +52,7 @@ const STORAGE_KEYS = {
   AUDIT_LOGS: 'ds_planning_audit_logs_clean_v1',
   WORK_INFOS: 'ds_planning_work_infos_v1',
   ONBOARDING_ITEMS: 'ds_planning_onboarding_items_v3',
-  POLICY_ITEMS: 'ds_planning_policy_items_v2',
+  POLICY_ITEMS: 'ds_planning_policy_items_v3',
   CURRENT_USER_ID: 'ds_planning_current_user_id_v2',
   CURRENT_USER_SNAPSHOT: 'ds_planning_current_user_snapshot_v2',
 };
@@ -61,7 +61,7 @@ const WORK_INFO_CLOUD_RECORD_ID = 'sys-work-info-store-v1';
 const KPI_CLOUD_RECORD_ID = 'sys-kpi-extended-store-v2';
 const KPI_SCHEDULE_CLOUD_RECORD_ID = 'sys-kpi-schedule-store-v2';
 const ONBOARDING_CLOUD_RECORD_ID = 'sys-onboarding-store-v3';
-const POLICY_CLOUD_RECORD_ID = 'sys-policy-store-v2';
+const POLICY_CLOUD_RECORD_ID = 'sys-policy-store-v3';
 
 function resolveMemberDefaultTrackForStorage(name?: string | null): '기획' | '디자인' | '퍼블리싱' {
   const trimmed = String(name || '').trim();
@@ -565,13 +565,13 @@ const INITIAL_POLICY_ITEMS: SisunPolicyItem[] = [
         id: 'r-prd-302',
         classification: '오프라인 매장 수급 출고',
         ruleDetail: '물류센터 재고 소진 시 전국 매장 재고를 수급 · 검수하여 발송 (5~10영업일 소요)',
-        exceptionNote: '수급 지연 시 알림톡/SMS 사전 안내',
+        exceptionNote: '영업시간 72시간 미출고 시 출고 지연 안내 발송 (알림톡 정책 참조)',
       },
       {
         id: 'r-prd-303',
         classification: '실재고 부재 품절 취소',
         ruleDetail: '매장 진열 상품 불량 판정 또는 오프라인 동시 판매로 재고 확보 불가 시 품절 취소 및 전액 환불',
-        exceptionNote: '알림톡 발송 후 결제 수단별 자동 환불',
+        exceptionNote: '품절 취소 안내 발송 및 환불 소요 기준은 알림톡 정책 참조',
       },
     ],
     frontScreenPath: 'https://sisun.com/cs/faq',
@@ -1098,6 +1098,212 @@ const INITIAL_POLICY_ITEMS: SisunPolicyItem[] = [
     createdAt: '2026-11-09T09:00:00.000Z',
     updatedBy: '최범열',
     updatedAt: '2026-11-09T09:00:00.000Z',
+  },
+
+  // =========================================================================
+  // 8. 알림톡 (alimtalk) 도메인 — 워크스페이스 p_s8y4x (TO-BE 기준 및 전문 반영)
+  // =========================================================================
+  {
+    id: 'pol-alt-001',
+    domain: 'alimtalk',
+    code: 'POL-ALT-001',
+    title: '주문 · 클레임 알림톡 공통 발송 원칙',
+    rules: [
+      {
+        id: 'r-alt-101',
+        classification: '정보성 메시지 발송 대상',
+        ruleDetail: '문자 · 카카오톡 마케팅 수신동의 여부와 무관하게 필수 발송 (주문 · 배송 · 클레임 안내 = 정보성 메시지)',
+      },
+      {
+        id: 'r-alt-102',
+        classification: '발송 채널 · 대체발송',
+        ruleDetail: '1순위 카카오톡 알림톡 1건 발송 → 실패 시 2순위 LMS 자동 대체 발송 (알림톡 → LMS)',
+        exceptionNote: '배송완료(075) · 관리자 품절취소(032·033)는 LMS 단독 발송, 구매확정은 크리마 솔루션 발송',
+      },
+    ],
+    workspaceUrl: 'https://bychoi-space.github.io/workspace/viewer.html?project=p_s8y4x',
+    status: 'updated',
+    sortOrder: 1,
+    createdBy: '고범곤',
+    createdAt: '2026-11-27T09:00:00.000Z',
+    updatedBy: '고범곤',
+    updatedAt: '2026-11-27T09:00:00.000Z',
+  },
+  {
+    id: 'pol-alt-002',
+    domain: 'alimtalk',
+    code: 'POL-ALT-002',
+    title: '주문접수 · 결제완료 · 상품준비중 발송 기준',
+    rules: [
+      {
+        id: 'r-alt-201',
+        classification: '[주문접수] 무통장입금 주문\n(SMS_MSG_071)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 주문 완료 즉시\n\n#{이름} 고객님, 무통장 입금 주문 내역입니다.\n●은행명 : #{은행명}\n●계좌번호 : #{계좌번호}\n●입금액 : #{입금액}\n●입금기한 : #{입금기한}\n●주문번호 : #{주문번호}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n입금 기한 이후에는 주문이 자동 취소되오니 기한 내 입금해 주세요. 주문해 주셔서 감사합니다.',
+        exceptionNote: '관리자 대리 · 수기 주문 생성 없음',
+      },
+      {
+        id: 'r-alt-202',
+        classification: '[결제완료] 카드결제 완료\n(SMS_MSG_070)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 결제 완료 즉시\n\n#{이름} 고객님의 주문 내역입니다.\n●결제금액 : #{결제금액}\n●주문번호 : #{주문번호}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n소중한 주문이 정상적으로 접수되었습니다.',
+        exceptionNote:
+          '• 개별결제 결제완료 시 미발송 (카드 · 무통장 공통)\n• 반품 · 교환 배송비 결제는 결제완료 안내 없이 반품 · 교환 접수 알림톡만 발송',
+      },
+      {
+        id: 'r-alt-203',
+        classification: '[결제완료] 무통장 입금 확인\n(SMS_MSG_072)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · PG 가상계좌 입금 통보 수신 즉시\n\n#{이름} 고객님, 무통장 입금이 확인되었습니다.\n●무통장 입금액 : #{입금액}\n●주문번호 : #{주문번호}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n주문해 주셔서 감사합니다.',
+        exceptionNote: '관리자 수동 입금확인 처리 시 미발송 (PG 자동 통보 전용)',
+      },
+      {
+        id: 'r-alt-204',
+        classification: '[상품준비중] 상태 변경',
+        ruleDetail: '별도 안내 미발송',
+      },
+      {
+        id: 'r-alt-205',
+        classification: '[상품준비중] 출고 지연\n(SMS_MSG_053)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 매일 18:00 배치 (결제 후 휴무일 제외 영업시간 72시간 경과 미출고 건)\n\n고객님, 안녕하세요!\n주문하신 상품이 재고 확보중으로 출고가 늦어지고 있어 안내 드립니다.\n●상품명 : @상품명...\n●주문번호 : @주문번호\n상품이 입고되는대로 최대한 빨리 보내드리겠습니다.\n고객님의 양해 부탁 드립니다.',
+        exceptionNote: '어드민(BO) 수동 발송 메뉴 · 버튼 없음 (시스템 배치 전용)',
+      },
+    ],
+    workspaceUrl: 'https://bychoi-space.github.io/workspace/viewer.html?project=p_s8y4x',
+    status: 'updated',
+    sortOrder: 2,
+    createdBy: '고범곤',
+    createdAt: '2026-11-27T09:00:00.000Z',
+    updatedBy: '고범곤',
+    updatedAt: '2026-11-27T09:00:00.000Z',
+  },
+  {
+    id: 'pol-alt-003',
+    domain: 'alimtalk',
+    code: 'POL-ALT-003',
+    title: '배송중 · 배송완료 · 구매확정 발송 기준',
+    rules: [
+      {
+        id: 'r-alt-301',
+        classification: '[배송중] 송장 등록 · 출고\n(SMS_MSG_074 · 046)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 송장 등록(출고) 즉시 (자사몰 074 / 패밀리몰 046)\n\n#{이름} 고객님의 주문 상품이 출고되었습니다.\n●택배사 : #{택배사명}\n●송장번호 : #{송장번호}\n●배송지 : #{주소1}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●주문번호 : #{주문번호}\n배송 조회는 출고 당일 야간부터 조회 가능합니다.\n주문해주셔서 감사합니다.',
+        exceptionNote: '어드민 송장출력 · 스캔출고 · POS 송장출력 · 엑셀 일괄 송장 등록 시 발송',
+      },
+      {
+        id: 'r-alt-302',
+        classification: '[배송완료] 구매확정 요청\n(SMS_MSG_075)',
+        ruleDetail:
+          '발송: LMS 단독 · 매시 30분 CJ대한통운 배송완료 수신 적재 → 익일 발송 (발송 직전 주문 상태 재조회)\n\n#{이름} 고객님의 주문 상품이 배송 완료되었습니다.\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●주문번호 : #{주문번호}\n지금 바로 구매를 확정해주세요.\n※ 유의사항\n구매확정 시 주문이 최종 완료됩니다.\n배송완료 후 7일이 지나면 자동 구매확정 및 마일리지가 지급됩니다.\n구매확정 이후에는 반품/교환이 불가하니 유의해 주세요.',
+        exceptionNote:
+          '• 발송 직전 재조회 시 [배송완료](구매확정 전) 상태이며 취소 · 반품 · 교환 접수가 없는 건만 발송 (불충족 시 제외 및 이력 기록)\n• 관리자 수동 배송완료 처리 시 미발송',
+      },
+      {
+        id: 'r-alt-303',
+        classification: '[구매확정] 고객 · 자동 확정',
+        ruleDetail: '자사 미발송 — 크리마(crema) 리뷰 솔루션에서 대체 발송',
+        exceptionNote: '발송 조건 및 템플릿은 크리마 어드민(admin.cre.ma)에서 설정',
+      },
+    ],
+    workspaceUrl: 'https://bychoi-space.github.io/workspace/viewer.html?project=p_s8y4x',
+    status: 'updated',
+    sortOrder: 3,
+    createdBy: '고범곤',
+    createdAt: '2026-11-27T09:00:00.000Z',
+    updatedBy: '고범곤',
+    updatedAt: '2026-11-27T09:00:00.000Z',
+  },
+  {
+    id: 'pol-alt-004',
+    domain: 'alimtalk',
+    code: 'POL-ALT-004',
+    title: '주문 취소 · 품절 취소 발송 기준',
+    rules: [
+      {
+        id: 'r-alt-401',
+        classification: '[취소완료] 고객 주문 취소\n(SMS_MSG_073)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 취소 완료 즉시 (전체 · 부분 취소)\n\n#{이름} 고객님, 주문이 취소되었습니다.\n●주문번호 : #{주문번호}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●취소금액 : #{주문금액}',
+        exceptionNote: '프론트(FO) 고객 직접 취소 시에만 발송, 관리자 일반 취소(전체 · 선택주문취소) 시 미발송',
+      },
+      {
+        id: 'r-alt-402',
+        classification: '[취소완료] 관리자 품절취소 · 카드\n(SMS_MSG_032)',
+        ruleDetail:
+          '발송: LMS 단독 · 관리자 품절취소 처리 즉시\n\n안녕하세요 고객님. @브랜드입니다.\n구매하신 상품 품절로 주문이 자동 취소되어 안내 드립니다.\n주문번호: @주문번호\n상품명: @상품명\n주문확인: @경로\n품절로 인해 불편을 드린 점 대단히 죄송합니다.\n환불에 따른 취소 및 한도복구가 카드사에 따라 영업일기준 최대 4~5일정도 소요될 수 있습니다.\n더 나은 서비스로 고객님의 즐거운 쇼핑을 위해 노력하는 @브랜드가 되겠습니다.',
+        exceptionNote: '어드민 주문 상세 [품절전체취소] · [선택품절취소] 수동 처리 시 발송 (자동 품절취소 없음)',
+      },
+      {
+        id: 'r-alt-403',
+        classification: '[취소완료] 관리자 품절취소 · 무통장\n(SMS_MSG_033)',
+        ruleDetail:
+          '발송: LMS 단독 · 관리자 품절취소 처리 즉시\n\n안녕하세요 고객님. @브랜드입니다.\n구매하신 상품 품절로 주문이 취소되어 안내 드립니다.\n주문번호: @주문번호\n상품명: @상품명\n환불계좌 : @계좌번호 (@예금주명)\n주문확인: @경로\n품절로 인해 불편을 드린 점 대단히 죄송합니다.\n환불은 취소후 익일 등록해 주신 환불 계좌로 송금됩니다.\n(단, 익일이 주말 혹은 휴일인 경우 다음 영업일에 송금됩니다.)\n더 나은 서비스로 고객님의 즐거운 쇼핑을 위해 노력하는 @브랜드가 되겠습니다.',
+        exceptionNote: '어드민 품절취소 처리 건 중 무통장입금 결제 주문 대상',
+      },
+    ],
+    workspaceUrl: 'https://bychoi-space.github.io/workspace/viewer.html?project=p_s8y4x',
+    status: 'updated',
+    sortOrder: 4,
+    createdBy: '고범곤',
+    createdAt: '2026-11-27T09:00:00.000Z',
+    updatedBy: '고범곤',
+    updatedAt: '2026-11-27T09:00:00.000Z',
+  },
+  {
+    id: 'pol-alt-005',
+    domain: 'alimtalk',
+    code: 'POL-ALT-005',
+    title: '반품 · 교환 발송 기준',
+    rules: [
+      {
+        id: 'r-alt-501',
+        classification: '[반품접수] 수거 요청\n(SMS_MSG_076)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 반품 신청 즉시\n\n#{이름} 고객님의 반품 접수가 완료되었습니다.\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●주문번호 : #{주문번호}\n●주소 : #{회수지 상세주소1까지}\n●성함 : #{반품하시는 분}\n●전화번호 : #{휴대전화번호}\n택배 수거 요청이 접수되어 위 주소로 반품 회수가 진행됩니다.\n지역별 택배사 상황에 따라 1~3일 정도 소요될 수 있습니다.\n회수 후 상품 검수 완료까지 시간이 소요될 수 있습니다.',
+        exceptionNote: '• 관리자 대리 접수 시 전체반품만 발송 (부분반품 미발송)\n• 반품 철회 안내 알림톡 없음',
+      },
+      {
+        id: 'r-alt-502',
+        classification: '[반품접수] 직접 발송\n(SMS_MSG_077)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 반품 신청 즉시\n\n#{이름} 고객님의 반품 접수가 완료되었습니다.\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●주문번호 : #{주문번호}\n●반품지 주소 : 경기도 용인시 처인구 남사면 봉명리 676-2 (주)시선인터내셔널 물류센터\n직접 발송으로 반품접수를 하셨으므로 반품 상품을 직접 택배 접수를 하여 발송해 주셔야 합니다.\n수거요청으로 변경하시려면 고객센터(1644-0107)로 문의 주세요.',
+        exceptionNote: '관리자 대리 부분반품 및 반품 철회 시 미발송',
+      },
+      {
+        id: 'r-alt-503',
+        classification: '[반품완료] 회수 컨펌 · 환불 접수\n(SMS_MSG_078)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 반품완료(회수컨펌) 처리 즉시\n\n#{이름} 고객님의 반품이 완료되었습니다.\n●주문상품 : #{상품명}... #{색상명}#{상품사이즈} (총#{상품개수}개)\n●주문번호 : #{주문번호}\n결제 취소가 접수되었으며, 환불 진행은 카드 5~7일, 무통장 1~2일 정도 소요됩니다. (영업일 기준)',
+      },
+      {
+        id: 'r-alt-504',
+        classification: '[교환접수] 수거 요청\n(SMS_MSG_079)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 교환 신청 즉시\n\n#{이름} 고객님의 교환 신청이 접수되었습니다.\n●주문상품 : #{상품명}...\n●교환정보 : #{색상} / #{옵션}\n●주문번호 : #{주문번호}\n●주소 : #{회수지 상세주소1까지}\n●성함 : #{반품하시는 분}\n●전화번호 : #{휴대전화번호}\n●수령지 정보 : #{수령지 상세주소1까지}\n●성함 : #{받는 분}\n●전화번호 : #{받는분 휴대전화번호}\n택배 수거 요청이 접수되어 위 주소로 반품 회수가 진행됩니다.\n지역별 택배사 상황에 따라 1~3일 정도 소요될 수 있습니다.\n교환 상품 회수 및 변경 상품 발송에 시간이 소요될 수 있습니다.\n감사합니다.',
+        exceptionNote: '• 관리자 대리 접수 시 미발송\n• 교환 철회 안내 알림톡 없음',
+      },
+      {
+        id: 'r-alt-505',
+        classification: '[교환접수] 직접 발송\n(SMS_MSG_080)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 교환 신청 즉시\n\n#{이름} 고객님의 교환 신청이 접수되었습니다.\n●주문상품 : #{상품명}...\n●교환정보 : #{색상} / #{옵션}\n●주문번호 : #{주문번호}\n●수령지 정보 : #{수령지 상세주소1까지}\n●성함 : #{받는 분}\n●전화번호 : #{받는분 휴대전화번호}\n직접 발송으로 교환접수를 하셨으므로 교환 상품을 직접 택배 접수를 하여 발송해 주셔야 합니다.\n수거 요청으로 변경하시려면 고객센터(1644-0107)로 문의 주시기 바랍니다.\n교환 상품 회수 및 변경 상품 발송에 시간이 소요될 수 있습니다.\n감사합니다.',
+        exceptionNote: '관리자 대리 접수 및 교환 철회 시 미발송',
+      },
+      {
+        id: 'r-alt-506',
+        classification: '[교환배송중] 교환 상품 출고\n(SMS_MSG_081)',
+        ruleDetail:
+          '발송: 1순위 알림톡 / 2순위 LMS · 교환 상품 출고 즉시\n\n#{이름} 고객님의 교환 요청 상품이 출고되었습니다.\n●택배사 : #{택배사명}\n●송장번호 : #{송장번호}\n●배송지 : #{주소1}\n●주문상품 : #{상품명}... (총#{상품개수}개)\n●주문번호 : #{주문번호}\n배송조회는 출고당일 야간부터 가능합니다.\n감사합니다.',
+      },
+    ],
+    workspaceUrl: 'https://bychoi-space.github.io/workspace/viewer.html?project=p_s8y4x',
+    status: 'updated',
+    sortOrder: 5,
+    createdBy: '고범곤',
+    createdAt: '2026-11-27T09:00:00.000Z',
+    updatedBy: '고범곤',
+    updatedAt: '2026-11-27T09:00:00.000Z',
   },
 ];
 
@@ -5092,6 +5298,7 @@ export class PlanningStorageService {
       claim: 4,
       search: 5,
       common: 6,
+      alimtalk: 7,
     };
     return [...items]
       .map((item) => ({

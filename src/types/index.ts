@@ -246,13 +246,14 @@ export type AuditEntityType =
 
 // 8. 시선닷컴 정책서 (Sisun.com Front Policy) 타입
 export type PolicyDomain =
-  | 'product' // 상품
-  | 'member'  // 회원
-  | 'order'   // 주문
-  | 'display' // 전시
-  | 'claim'   // 클레임
-  | 'search'  // 검색
-  | 'common'; // 공통
+  | 'product'  // 상품
+  | 'member'   // 회원
+  | 'order'    // 주문
+  | 'display'  // 전시
+  | 'claim'    // 클레임
+  | 'search'   // 검색
+  | 'common'   // 공통
+  | 'alimtalk'; // 알림톡
 
 export interface PolicyRuleRow {
   id: string;

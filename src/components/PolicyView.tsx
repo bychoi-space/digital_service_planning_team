@@ -16,6 +16,7 @@ import {
   RefreshCcw,
   Search,
   Globe,
+  MessageSquare,
   FileText,
   Plus,
   Edit2,
@@ -47,6 +48,7 @@ const DOMAIN_META_LIST: DomainMeta[] = [
   { key: 'claim', label: '클레임', codePrefix: 'POL-CLM' },
   { key: 'search', label: '검색', codePrefix: 'POL-SRC' },
   { key: 'common', label: '공통', codePrefix: 'POL-CMN' },
+  { key: 'alimtalk', label: '알림톡', codePrefix: 'POL-ALT' },
 ];
 
 const DOMAIN_MAP: Record<PolicyDomain, DomainMeta> = {
@@ -57,6 +59,7 @@ const DOMAIN_MAP: Record<PolicyDomain, DomainMeta> = {
   claim: DOMAIN_META_LIST[4],
   search: DOMAIN_META_LIST[5],
   common: DOMAIN_META_LIST[6],
+  alimtalk: DOMAIN_META_LIST[7],
 };
 
 function renderDomainIcon(domain: PolicyDomain, size = 16) {
@@ -75,6 +78,8 @@ function renderDomainIcon(domain: PolicyDomain, size = 16) {
       return <Search size={size} />;
     case 'common':
       return <Globe size={size} />;
+    case 'alimtalk':
+      return <MessageSquare size={size} />;
   }
 }
 
@@ -86,6 +91,7 @@ const VALID_POLICY_DOMAINS = new Set<PolicyDomain>([
   'claim',
   'search',
   'common',
+  'alimtalk',
 ]);
 
 function parsePolicyDomainFromHash(
@@ -116,6 +122,25 @@ function matchesPolicySearch(item: SisunPolicyItem, q: string): boolean {
     ) ||
     (item.attachments || []).some((att) => att.name.toLowerCase().includes(q))
   );
+}
+
+// 발송 조건 메타 라인('발송: ...')과 메시지 원문 본문이 함께 있는 경우 시각적으로 분리 렌더링
+function renderPolicyRuleDetail(detail: string) {
+  const trimmed = (detail || '').trim();
+  if (trimmed.startsWith('발송:')) {
+    const splitIdx = trimmed.indexOf('\n\n');
+    if (splitIdx !== -1) {
+      const dispatchLine = trimmed.slice(0, splitIdx).trim();
+      const templateBody = trimmed.slice(splitIdx + 2).trim();
+      return (
+        <div className="policy-rule-template-stack">
+          <div className="policy-rule-dispatch-meta">{dispatchLine}</div>
+          <div className="policy-rule-template-box">{templateBody}</div>
+        </div>
+      );
+    }
+  }
+  return detail;
 }
 
 export const PolicyView: React.FC<PolicyViewProps> = ({
@@ -182,6 +207,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
       claim: 0,
       search: 0,
       common: 0,
+      alimtalk: 0,
     };
     items.forEach((item) => {
       if (counts[item.domain] === undefined) return;
@@ -608,7 +634,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
                             {rule.classification}
                           </td>
                           <td className="policy-td-detail">
-                            {rule.ruleDetail}
+                            {renderPolicyRuleDetail(rule.ruleDetail)}
                           </td>
                           <td className="policy-td-note">
                             {rule.exceptionNote || '-'}
@@ -746,7 +772,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
                             className="form-input"
                           />
                           <textarea
-                            rows={2}
+                            rows={rule.ruleDetail.includes('\n\n') ? 6 : 2}
                             value={rule.ruleDetail}
                             onChange={(e) =>
                               handleUpdateRuleRow(
