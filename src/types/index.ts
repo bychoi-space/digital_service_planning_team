@@ -242,7 +242,8 @@ export type AuditEntityType =
   | 'auth'
   | 'work_info'
   | 'onboarding'
-  | 'policy';
+  | 'policy'
+  | 'design_vote';
 
 // 8. 시선닷컴 정책서 (Sisun.com Front Policy) 타입
 export type PolicyDomain =
@@ -344,4 +345,55 @@ export interface TeamGuideInfo {
     purpose: string;
     linkOrContact: string;
   }>;
+}
+
+// 9. 디자인 시안 A/B 투표 (Public & Internal Design Vote) 타입
+export type DesignVoteStatus = 'open' | 'closed';
+
+export interface DesignVoteFrameLink {
+  id: string;
+  label: string;
+  figmaUrl: string;
+}
+
+export interface DesignVoteImage {
+  id: string;
+  label: string;       // 화면 표시명 (예: 'PC 장바구니', 'MO 주문서')
+  name: string;        // 원본 파일명
+  url: string;         // 인라인 이미지 Public URL
+  storagePath: string; // Supabase Storage 내부 경로
+  size: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface DesignVoteOption {
+  id: string;
+  badge: string;       // 예: 'A안', 'B안'
+  title: string;       // 예: '주문 플로우 디자인 A안'
+  summary: string;     // 시안 요약 설명 (선택)
+  figmaUrl: string;    // 대표 Figma 시안 URL
+  frameLinks: DesignVoteFrameLink[]; // 세부 화면별 Figma 노드 전환 링크
+  images: DesignVoteImage[];         // 첨부 시안 이미지 목록
+}
+
+export interface DesignVotePoll extends AuditBase {
+  title: string;
+  description: string;
+  figmaOverviewUrl?: string;
+  status: DesignVoteStatus;
+  dueDate: string; // YYYY-MM-DD (미정 시 '')
+  showLiveResults: boolean;
+  options: DesignVoteOption[];
+}
+
+export interface DesignVoteResponse {
+  id: string;
+  pollId: string;
+  department: string;
+  voterName: string;
+  optionId: string;
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
 }

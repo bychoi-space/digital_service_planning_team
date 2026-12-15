@@ -13,6 +13,8 @@ import { KpiView } from './components/KpiView';
 import { WorkInfoView } from './components/WorkInfoView';
 import { OnboardingView } from './components/OnboardingView';
 import { PolicyView } from './components/PolicyView';
+import { DesignVoteView } from './components/DesignVoteView';
+import { PublicDesignVotePage } from './components/vote/PublicDesignVotePage';
 import { AuditLogsView } from './components/AuditLogsView';
 import { PdfExportModal } from './components/pdf/PdfExportModal';
 import {
@@ -23,6 +25,7 @@ import {
   BookOpen,
   UserPlus,
   BookMarked,
+  Vote,
   ShieldAlert,
   Eye,
   Check,
@@ -44,8 +47,29 @@ type NavTab =
   | 'work_info'
   | 'onboarding'
   | 'policy'
+  | 'design_vote'
   | 'audit';
 type AuthMode = 'login' | 'register';
+
+// 비로그인 외부 참여자도 접근 가능한 공개 디자인 투표 해시(#/vote 또는 #/vote/:pollId) 파싱
+function parsePublicVoteFromHash(
+  hash: string = typeof window !== 'undefined' ? window.location.hash : ''
+): { isVoteRoute: boolean; pollId: string } {
+  const raw = hash.replace(/^#\/?/, '').split('?')[0].trim();
+  const lower = raw.toLowerCase();
+  if (lower === 'vote') {
+    return { isVoteRoute: true, pollId: '' };
+  }
+  if (lower.startsWith('vote/')) {
+    const rawId = raw.slice(5).replace(/^\/+|\/+$/g, '').trim();
+    try {
+      return { isVoteRoute: true, pollId: decodeURIComponent(rawId) };
+    } catch {
+      return { isVoteRoute: true, pollId: rawId };
+    }
+  }
+  return { isVoteRoute: false, pollId: '' };
+}
 
 function isAuthHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): boolean {
   const cleanHash = hash.replace(/^#\/?/, '').toLowerCase().trim();
@@ -83,6 +107,13 @@ function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.
   ) {
     return 'policy';
   }
+  if (
+    cleanHash === 'design-vote' ||
+    cleanHash === 'design_vote' ||
+    cleanHash.startsWith('design-vote/')
+  ) {
+    return 'design_vote';
+  }
   if (cleanHash === 'audit' || cleanHash === 'logs' || cleanHash.startsWith('audit/')) return 'audit';
   return 'overview';
 }
@@ -90,6 +121,7 @@ function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.
 function tabToHash(tab: NavTab): string {
   if (tab === 'vacations') return '#/schedule';
   if (tab === 'work_info') return '#/work-info';
+  if (tab === 'design_vote') return '#/design-vote';
   return `#/${tab}`;
 }
 
@@ -101,6 +133,7 @@ const NAV_LABELS: Record<NavTab, string> = {
   work_info: '업무 관련 정보',
   onboarding: '신규 입사자 온보딩',
   policy: '시선닷컴 정책서',
+  design_vote: '디자인 시안 투표',
   audit: '권한 설정 및 감사 로그',
 };
 
@@ -112,6 +145,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   work_info: NAV_LABELS.work_info,
   onboarding: NAV_LABELS.onboarding,
   policy: NAV_LABELS.policy,
+  design_vote: NAV_LABELS.design_vote,
   audit: NAV_LABELS.audit,
 };
 
@@ -133,6 +167,10 @@ export function App() {
 
   const [activeTab, setActiveTabState] = useState<NavTab>(() => parseTabFromHash());
   const [authMode, setAuthMode] = useState<AuthMode>(() => parseAuthModeFromHash());
+  const [publicVoteRoute, setPublicVoteRoute] = useState<{
+    isVoteRoute: boolean;
+    pollId: string;
+  }>(() => parsePublicVoteFromHash());
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const pendingDeepHashRef = useRef<string | null>(null);
 
@@ -141,6 +179,7 @@ export function App() {
   // URL Hash 변경 함수 (브라우저 히스토리 및 타이틀 동기화)
   const navigateTo = (tab: NavTab) => {
     const targetHash = tabToHash(tab);
+    setPublicVoteRoute({ isVoteRoute: false, pollId: '' });
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
@@ -163,6 +202,13 @@ export function App() {
   useEffect(() => {
     const syncRouteWithAuth = () => {
       const currentHash = window.location.hash;
+      const pubVote = parsePublicVoteFromHash(currentHash);
+      setPublicVoteRoute(pubVote);
+
+      // 비로그인·로그인 여부와 무관하게 공개 투표 경로(#/vote, #/vote/:id)는 리다이렉트 없이 그대로 열람 허용
+      if (pubVote.isVoteRoute) {
+        return;
+      }
 
       if (!isAuthenticated) {
         if (isAuthHash(currentHash)) {
@@ -222,9 +268,12 @@ export function App() {
     };
 
     window.addEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
-    void PlanningStorageService.syncFromSupabase().then(() => {
-      refreshCurrentUserFromStore();
-    });
+    // 비로그인 공개 투표 페이지 단독 접근 시에는 내부 포털 데이터 전체 동기화를 생략하여 격리성 강화
+    if (PlanningStorageService.isLoggedIn() || !parsePublicVoteFromHash().isVoteRoute) {
+      void PlanningStorageService.syncFromSupabase().then(() => {
+        refreshCurrentUserFromStore();
+      });
+    }
 
     return () => {
       window.removeEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
@@ -316,6 +365,20 @@ export function App() {
     document.title = AUTH_TITLES.login;
     showToast('안전하게 로그아웃되었습니다.', 'info');
   };
+
+  // 0. 누구나 접근 가능한 공개 디자인 투표 경로 (#/vote 또는 #/vote/:pollId)
+  if (publicVoteRoute.isVoteRoute) {
+    return (
+      <PublicDesignVotePage
+        pollId={publicVoteRoute.pollId}
+        isPortalAuthenticated={isAuthenticated}
+        onBackToPortal={() => navigateTo('design_vote')}
+        onSelectPollId={(id) => {
+          window.location.hash = `#/vote/${encodeURIComponent(id)}`;
+        }}
+      />
+    );
+  }
 
   // 1. 인증되지 않은 상태이면 독립된 로그인/회원가입 페이지 표시 (#/login 또는 #/register)
   if (!isAuthenticated) {
@@ -466,6 +529,18 @@ export function App() {
             <span>{NAV_LABELS.policy}</span>
           </a>
 
+          <a
+            href="#/design-vote"
+            className={`nav-item ${activeTab === 'design_vote' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo('design_vote');
+            }}
+          >
+            <Vote size={18} />
+            <span>{NAV_LABELS.design_vote}</span>
+          </a>
+
           <div className="sidebar-divider" />
 
           <a
@@ -607,6 +682,13 @@ export function App() {
           )}
           {activeTab === 'policy' && (
             <PolicyView
+              currentUser={currentUser}
+              isViewer={isViewer}
+              onShowToast={showToast}
+            />
+          )}
+          {activeTab === 'design_vote' && (
+            <DesignVoteView
               currentUser={currentUser}
               isViewer={isViewer}
               onShowToast={showToast}

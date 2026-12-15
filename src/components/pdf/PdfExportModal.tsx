@@ -38,6 +38,7 @@ export type PdfNavTab =
   | 'work_info'
   | 'onboarding'
   | 'policy'
+  | 'design_vote'
   | 'audit';
 
 type PdfOrientation = 'portrait' | 'landscape';

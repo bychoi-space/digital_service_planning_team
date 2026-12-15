@@ -400,6 +400,8 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
         return '온보딩';
       case 'policy':
         return '시선닷컴정책서';
+      case 'design_vote':
+        return '디자인시안투표';
       case 'auth':
         return '계정/권한';
       default:
@@ -639,6 +641,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
                 <option value="kpi">KPI 변경</option>
                 <option value="task">업무 변경</option>
                 <option value="policy">시선닷컴 정책서 변경</option>
+                <option value="design_vote">디자인 시안 투표 변경</option>
                 <option value="vacation">일정/휴가 변경</option>
                 <option value="work_info">업무관련정보 변경</option>
                 <option value="onboarding">온보딩 항목 변경</option>
