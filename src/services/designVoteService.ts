@@ -68,6 +68,8 @@ export function toFigmaEmbedUrl(rawUrl?: string | null): string | null {
       if (!parsed.searchParams.get('embed-host')) {
         parsed.searchParams.set('embed-host', 'sisun-portal');
       }
+      parsed.searchParams.set('page-selector', 'false');
+      parsed.searchParams.set('footer', 'false');
       return parsed.toString();
     }
 
@@ -113,6 +115,7 @@ export function toFigmaEmbedUrl(rawUrl?: string | null): string | null {
       embedUrl.searchParams.set('page-id', pageId);
     }
     embedUrl.searchParams.set('embed-host', 'sisun-portal');
+    embedUrl.searchParams.set('page-selector', 'false');
     embedUrl.searchParams.set('footer', 'false');
 
     return embedUrl.toString();
