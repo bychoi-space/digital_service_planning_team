@@ -17,7 +17,7 @@ export const COMPANY_DEPARTMENTS: DepartmentOption[] = [
   { id: 'dept-digital-info', name: '디지털정보실', isPlanningTeam: false },
   { id: 'dept-mgmt-plan', name: '경영기획 총괄', isPlanningTeam: false },
   { id: 'dept-mgmt-hq', name: '경영관리본부', isPlanningTeam: false },
-  { id: 'dept-online-mn', name: 'MI/MO/EBM 온라인MN팀', isPlanningTeam: false },
+  { id: 'dept-online-mn', name: 'MI/MO/EBM 온라인MD팀', isPlanningTeam: false },
   { id: 'dept-it-md', name: 'IT 온라인MD팀', isPlanningTeam: false },
   { id: 'dept-logistics', name: '물류운영 총괄', isPlanningTeam: false },
   { id: 'dept-accounting', name: '회계팀', isPlanningTeam: false },

@@ -36,7 +36,7 @@ export const TEAM_GUIDE_DATA: TeamGuideInfo = {
       subtitle: 'Discovery & Feasibility',
       description: '유관부서 개편 니즈 및 VOC 수렴, 우선순위 검토',
       deliverables: ['기획 요구사항 정의서 (PRD)', '화면 개편 타당성 분석서'],
-      stakeholders: '온라인MN팀, 온라인MD팀, 마케팅실, 서비스기획팀',
+      stakeholders: '온라인MD팀, 마케팅실, 서비스기획팀',
     },
     {
       step: 2,
