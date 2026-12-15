@@ -39,6 +39,14 @@ function getTodayKstDateString(): string {
   return kstNow.toISOString().slice(0, 10);
 }
 
+function parseDirectionLines(summary?: string): string[] {
+  if (!summary) return [];
+  return summary
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^[-•*·]\s*/, '').trim())
+    .filter((line) => line.length > 0);
+}
+
 type OptionPreviewMode = 'figma' | 'images';
 
 interface PublicDesignVotePageProps {
@@ -682,6 +690,7 @@ export const PublicDesignVotePage: React.FC<PublicDesignVotePageProps> = ({
             const count = voteStats.countMap[opt.id] || 0;
             const share =
               voteStats.total > 0 ? Math.round((count / voteStats.total) * 100) : 0;
+            const directionLines = parseDirectionLines(opt.summary);
 
             return (
               <article
@@ -693,12 +702,7 @@ export const PublicDesignVotePage: React.FC<PublicDesignVotePageProps> = ({
                     <span className={`dv-option-badge ${isSelected ? 'is-selected' : ''}`}>
                       {opt.badge}
                     </span>
-                    <div>
-                      <h2 className="dv-option-title">{opt.title}</h2>
-                      {opt.summary && (
-                        <p className="dv-option-summary">{opt.summary}</p>
-                      )}
-                    </div>
+                    <h2 className="dv-option-title">{opt.title}</h2>
                   </div>
 
                   {!isPollClosed && (
@@ -720,6 +724,19 @@ export const PublicDesignVotePage: React.FC<PublicDesignVotePageProps> = ({
                     </button>
                   )}
                 </div>
+
+                {directionLines.length > 0 && (
+                  <div className="dv-option-direction-box">
+                    <ul className="dv-direction-list">
+                      {directionLines.map((line, lineIdx) => (
+                        <li key={`${opt.id}-dir-${lineIdx}`} className="dv-direction-item">
+                          <span className="dv-direction-dot" aria-hidden="true" />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {renderOptionViewer(opt)}
 

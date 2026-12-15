@@ -15283,3 +15283,51 @@ button.kpi-peer-task-chip.is-link:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* 시안 바로 위 디자인 방향성 요약 박스 (최소 14px 이상) */
+.dv-option-direction-box {
+  padding: 14px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.dv-option-card.is-selected .dv-option-direction-box {
+  background: #eff6ff;
+  border-bottom-color: #bfdbfe;
+}
+
+.dv-direction-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dv-direction-list.is-compact {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-light);
+  gap: 4px;
+}
+
+.dv-direction-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.dv-direction-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary-600);
+  flex-shrink: 0;
+  margin-top: 8px;
+}

@@ -68,6 +68,14 @@ function buildPastedDesignFilename(ext: string): string {
   return `시안_붙여넣기_${stamp}.${ext}`;
 }
 
+function parseDirectionLines(summary?: string): string[] {
+  if (!summary) return [];
+  return summary
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^[-•*·]\s*/, '').trim())
+    .filter((line) => line.length > 0);
+}
+
 export const DesignVoteView: React.FC<DesignVoteViewProps> = ({
   currentUser,
   isViewer,
@@ -735,6 +743,7 @@ export const DesignVoteView: React.FC<DesignVoteViewProps> = ({
                   )
                 );
                 const isLeading = count > 0 && count === maxCount;
+                const directionLines = parseDirectionLines(opt.summary);
 
                 return (
                   <div
@@ -748,18 +757,24 @@ export const DesignVoteView: React.FC<DesignVoteViewProps> = ({
                         >
                           {opt.badge}
                         </span>
-                        <div>
-                          <strong className="dv-tally-card-title">{opt.title}</strong>
-                          {opt.summary && (
-                            <p className="dv-tally-card-sub">{opt.summary}</p>
-                          )}
-                        </div>
+                        <strong className="dv-tally-card-title">{opt.title}</strong>
                       </div>
                       <div className="dv-tally-score-box">
                         <strong className="dv-tally-count">{count}표</strong>
                         <span className="dv-tally-pct">{share}%</span>
                       </div>
                     </div>
+
+                    {directionLines.length > 0 && (
+                      <ul className="dv-direction-list is-compact">
+                        {directionLines.map((line, lineIdx) => (
+                          <li key={`${opt.id}-mdir-${lineIdx}`} className="dv-direction-item">
+                            <span className="dv-direction-dot" aria-hidden="true" />
+                            <span>{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
                     <svg
                       className="dv-bar-svg"
@@ -1122,15 +1137,17 @@ export const DesignVoteView: React.FC<DesignVoteViewProps> = ({
                         </div>
 
                         <div className="form-group">
-                          <label className="form-label">시안 요약 설명 (선택)</label>
-                          <input
-                            type="text"
-                            placeholder="예: 우측 스티키 결제 요약바 강조 레이아웃"
+                          <label className="form-label">
+                            시안 방향성 요약 (선택 — 줄바꿈 시 항목별 불릿으로 표시)
+                          </label>
+                          <textarea
+                            rows={3}
+                            placeholder={'- 구분선을 활용해 정보 영역을 구분하는 스타일\n- 상품정보와 금액·혜택 정보를 각각 그룹핑하여 구성'}
                             value={opt.summary}
                             onChange={(e) =>
                               updateOptionField(opt.id, 'summary', e.target.value)
                             }
-                            className="form-input"
+                            className="form-textarea"
                           />
                         </div>
 
