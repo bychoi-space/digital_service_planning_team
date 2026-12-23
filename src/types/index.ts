@@ -403,6 +403,7 @@ export interface DesignVoteResponse {
 export type RoadmapCategory = '프로젝트' | '운영';
 export type RoadmapPriority = '상' | '중' | '하';
 export type RoadmapStatus = 'planned' | 'in_progress' | 'done' | 'on_hold';
+export type RoadmapPhaseKey = 'plan' | 'design' | 'publish' | 'dev' | 'qa';
 
 export interface RoadmapItem extends AuditBase {
   itemNo: number;              // 과제 순번 (1, 2, 3...)
@@ -432,8 +433,11 @@ export interface RoadmapItem extends AuditBase {
   devWeeks: number;            // 커머스정보 예상 공수 (W)
   pmOwner: string;             // 프로젝트 관리 담당자
   pmWeeks: number;             // 프로젝트 관리 예상 공수 (W)
-  planWeekIndices: number[];   // 52주(0~51) 중 기획 일정 주차 인덱스
-  devWeekIndices: number[];    // 52주(0~51) 중 개발 일정 주차 인덱스
-  status: RoadmapStatus;       // 진행 상태 ('planned' | 'in_progress' | 'done' | 'on_hold')
-  memo: string;                // 부서 간 협의 메모
+  planWeekIndices: number[];    // 52주(0~51) 중 기획 일정 주차 인덱스
+  designWeekIndices: number[];  // 52주(0~51) 중 디자인 일정 주차 인덱스
+  publishWeekIndices: number[]; // 52주(0~51) 중 퍼블리싱 일정 주차 인덱스
+  devWeekIndices: number[];     // 52주(0~51) 중 개발 일정 주차 인덱스
+  qaWeekIndices: number[];      // 52주(0~51) 중 QA 일정 주차 인덱스
+  status: RoadmapStatus;        // 진행 상태 ('planned' | 'in_progress' | 'done' | 'on_hold')
+  memo: string;                 // 부서 간 협의 메모
 }

@@ -1,13 +1,14 @@
 import type {
   RoadmapCategory,
   RoadmapItem,
+  RoadmapPhaseKey,
   RoadmapPriority,
   RoadmapStatus,
   User,
 } from '../types';
 import { getSupabaseClient, isSupabaseEnabled } from './supabase';
 
-const ROADMAP_CACHE_KEY = 'ds_planning_roadmap_2027_v1';
+const ROADMAP_CACHE_KEY = 'ds_planning_roadmap_2027_v2';
 
 export interface RoadmapMonthMeta {
   monthIndex: number; // 0..11
@@ -29,6 +30,33 @@ export interface RoadmapWeekMeta {
   label: string;      // e.g. 'Jan 1W'
   shortLabel: string; // e.g. '1W'
 }
+
+export interface RoadmapPhaseWeeks {
+  planWeekIndices: number[];
+  designWeekIndices: number[];
+  publishWeekIndices: number[];
+  devWeekIndices: number[];
+  qaWeekIndices: number[];
+}
+
+export const ROADMAP_PHASE_KEYS: RoadmapPhaseKey[] = [
+  'plan',
+  'design',
+  'publish',
+  'dev',
+  'qa',
+];
+
+export const ROADMAP_PHASE_META: Record<
+  RoadmapPhaseKey,
+  { label: string; shortLabel: string; classKey: string; fieldKey: keyof RoadmapPhaseWeeks }
+> = {
+  plan: { label: '기획', shortLabel: '기획', classKey: 'is-plan', fieldKey: 'planWeekIndices' },
+  design: { label: '디자인', shortLabel: '디자인', classKey: 'is-design', fieldKey: 'designWeekIndices' },
+  publish: { label: '퍼블리싱', shortLabel: '퍼블', classKey: 'is-publish', fieldKey: 'publishWeekIndices' },
+  dev: { label: '개발', shortLabel: '개발', classKey: 'is-dev', fieldKey: 'devWeekIndices' },
+  qa: { label: 'QA', shortLabel: 'QA', classKey: 'is-qa', fieldKey: 'qaWeekIndices' },
+};
 
 const MONTH_DEFS: Array<{
   shortName: string;
@@ -121,9 +149,9 @@ export const ROADMAP_STATUS_META: Record<
 };
 
 export interface RoadmapCompletionSummary {
-  quarterLabel: string;   // 예: '27년 2Q' 또는 '28년 이월'
-  weekLabel: string;      // 예: 'Apr 2W' 또는 'Dec 5W (+2W)'
-  carryoverWeeks: number; // 연말 초과 잔여 공수 (0이면 연내 완료)
+  quarterLabel: string;
+  weekLabel: string;
+  carryoverWeeks: number;
   tone: 'same' | 'later' | 'carryover' | 'unscheduled';
 }
 
@@ -157,7 +185,10 @@ interface RawRoadmapRow {
   pm_owner?: string | null;
   pm_weeks?: number | string | null;
   plan_week_indices?: unknown;
+  design_week_indices?: unknown;
+  publish_week_indices?: unknown;
   dev_week_indices?: unknown;
+  qa_week_indices?: unknown;
   status?: string | null;
   memo?: string | null;
   created_by?: string | null;
@@ -182,10 +213,65 @@ export function normalizeWeekIndices(raw: unknown): number[] {
   return Array.from(unique).sort((a, b) => a - b);
 }
 
-export function computeRoadmapTotalScore(item: Pick<
-  RoadmapItem,
-  'scoreSales' | 'scoreUx' | 'scoreEfficiency' | 'scoreCost' | 'scoreRisk' | 'scoreUrgency'
->): number {
+// 서비스기획팀(기획+디자인+퍼블리싱) 전체 주차 합집합
+export function getPlanningGroupWeeks(item: RoadmapPhaseWeeks): number[] {
+  return normalizeWeekIndices([
+    ...item.planWeekIndices,
+    ...item.designWeekIndices,
+    ...item.publishWeekIndices,
+  ]);
+}
+
+// 커머스정보팀(개발+QA) 전체 주차 합집합
+export function getDevGroupWeeks(item: RoadmapPhaseWeeks): number[] {
+  return normalizeWeekIndices([
+    ...item.devWeekIndices,
+    ...item.qaWeekIndices,
+  ]);
+}
+
+// 특정 주차(0~51)에 지정된 단계 키 반환 (우선순위: qa > dev > publish > design > plan)
+export function resolveWeekPhase(
+  item: RoadmapPhaseWeeks,
+  weekIdx: number
+): RoadmapPhaseKey | null {
+  if (item.qaWeekIndices.includes(weekIdx)) return 'qa';
+  if (item.devWeekIndices.includes(weekIdx)) return 'dev';
+  if (item.publishWeekIndices.includes(weekIdx)) return 'publish';
+  if (item.designWeekIndices.includes(weekIdx)) return 'design';
+  if (item.planWeekIndices.includes(weekIdx)) return 'plan';
+  return null;
+}
+
+// 단일 주차에 특정 단계 토글 (동일 단계면 해제, 다른 단계면 해당 단계로 교체)
+export function togglePhaseWeek(
+  current: RoadmapPhaseWeeks,
+  phase: RoadmapPhaseKey,
+  weekIdx: number
+): RoadmapPhaseWeeks {
+  const fieldKey = ROADMAP_PHASE_META[phase].fieldKey;
+  const alreadyInPhase = current[fieldKey].includes(weekIdx);
+
+  const next: RoadmapPhaseWeeks = {
+    planWeekIndices: current.planWeekIndices.filter((w) => w !== weekIdx),
+    designWeekIndices: current.designWeekIndices.filter((w) => w !== weekIdx),
+    publishWeekIndices: current.publishWeekIndices.filter((w) => w !== weekIdx),
+    devWeekIndices: current.devWeekIndices.filter((w) => w !== weekIdx),
+    qaWeekIndices: current.qaWeekIndices.filter((w) => w !== weekIdx),
+  };
+
+  if (!alreadyInPhase) {
+    next[fieldKey] = normalizeWeekIndices([...next[fieldKey], weekIdx]);
+  }
+  return next;
+}
+
+export function computeRoadmapTotalScore(
+  item: Pick<
+    RoadmapItem,
+    'scoreSales' | 'scoreUx' | 'scoreEfficiency' | 'scoreCost' | 'scoreRisk' | 'scoreUrgency'
+  >
+): number {
   return (
     (Number(item.scoreSales) || 0) +
     (Number(item.scoreUx) || 0) +
@@ -240,9 +326,9 @@ function quarterToRank(q: '1Q' | '2Q' | '3Q' | '4Q'): number {
 
 // 목표 분기(착수)와 구분되는 '완료 예정(간트 기준)' 자동 산출
 export function computePlannedCompletion(item: RoadmapItem): RoadmapCompletionSummary {
-  const devIdx = normalizeWeekIndices(item.devWeekIndices);
-  const planIdx = normalizeWeekIndices(item.planWeekIndices);
-  const activeIdx = devIdx.length > 0 ? devIdx : planIdx;
+  const devGroup = getDevGroupWeeks(item);
+  const planGroup = getPlanningGroupWeeks(item);
+  const activeIdx = devGroup.length > 0 ? devGroup : planGroup;
 
   if (activeIdx.length === 0) {
     return {
@@ -256,12 +342,11 @@ export function computePlannedCompletion(item: RoadmapItem): RoadmapCompletionSu
   const lastIdx = activeIdx[activeIdx.length - 1];
   const lastMeta = ROADMAP_WEEKS[lastIdx];
 
-  // 개발 일정이 12월 5W까지 차 있고 예상 개발 공수보다 간트 반영 주수가 적으면 익년 이월로 산정
   const devOverflow =
-    devIdx.length > 0 &&
-    devIdx.includes(51) &&
-    item.devWeeks > devIdx.length
-      ? Number((item.devWeeks - devIdx.length).toFixed(1))
+    devGroup.length > 0 &&
+    devGroup.includes(51) &&
+    item.devWeeks > devGroup.length
+      ? Number((item.devWeeks - devGroup.length).toFixed(1))
       : 0;
 
   if (devOverflow > 0) {
@@ -285,13 +370,10 @@ export function computePlannedCompletion(item: RoadmapItem): RoadmapCompletionSu
   };
 }
 
-// 기획 종료 ~ 개발 시작 사이 대기(리드타임) 주차 인덱스 계산
-export function computeWaitingWeekIndices(
-  planIndices: number[],
-  devIndices: number[]
-): number[] {
-  const p = normalizeWeekIndices(planIndices);
-  const d = normalizeWeekIndices(devIndices);
+// 서비스기획(기획+디자인+퍼블) 종료 ~ 커머스정보(개발+QA) 시작 사이 대기 주차 계산
+export function computeWaitingWeekIndices(item: RoadmapPhaseWeeks): number[] {
+  const p = getPlanningGroupWeeks(item);
+  const d = getDevGroupWeeks(item);
   if (p.length === 0 || d.length === 0) return [];
   const planEnd = p[p.length - 1];
   const devStart = d[0];
@@ -334,9 +416,8 @@ export function computeOwnerMonthlyLoads(items: RoadmapItem[]): OwnerMonthlyLoad
 
     ownedItems.forEach((item) => {
       totalEst += roleType === '기획' ? item.planWeeks : item.devWeeks;
-      const idxs = normalizeWeekIndices(
-        roleType === '기획' ? item.planWeekIndices : item.devWeekIndices
-      );
+      const idxs =
+        roleType === '기획' ? getPlanningGroupWeeks(item) : getDevGroupWeeks(item);
       idxs.forEach((w) => {
         weeklyCounts[w] += 1;
       });
@@ -428,7 +509,10 @@ function mapRowToRoadmapItem(row: RawRoadmapRow): RoadmapItem {
     pmOwner: String(row.pm_owner ?? '').trim(),
     pmWeeks: Number(row.pm_weeks) || 0,
     planWeekIndices: normalizeWeekIndices(row.plan_week_indices),
+    designWeekIndices: normalizeWeekIndices(row.design_week_indices),
+    publishWeekIndices: normalizeWeekIndices(row.publish_week_indices),
     devWeekIndices: normalizeWeekIndices(row.dev_week_indices),
+    qaWeekIndices: normalizeWeekIndices(row.qa_week_indices),
     status,
     memo: String(row.memo ?? '').trim(),
     createdBy: String(row.created_by ?? '최범열').trim(),
@@ -489,7 +573,7 @@ async function recordRoadmapAuditLog(params: {
   }
 }
 
-export interface RoadmapItemInput {
+export interface RoadmapItemInput extends RoadmapPhaseWeeks {
   id?: string;
   itemNo: number;
   year?: number;
@@ -518,8 +602,6 @@ export interface RoadmapItemInput {
   devWeeks: number;
   pmOwner: string;
   pmWeeks: number;
-  planWeekIndices: number[];
-  devWeekIndices: number[];
   status: RoadmapStatus;
   memo: string;
 }
@@ -602,7 +684,10 @@ export class RoadmapService {
       pm_owner: input.pmOwner.trim(),
       pm_weeks: clampWeeks(input.pmWeeks),
       plan_week_indices: normalizeWeekIndices(input.planWeekIndices),
+      design_week_indices: normalizeWeekIndices(input.designWeekIndices),
+      publish_week_indices: normalizeWeekIndices(input.publishWeekIndices),
       dev_week_indices: normalizeWeekIndices(input.devWeekIndices),
+      qa_week_indices: normalizeWeekIndices(input.qaWeekIndices),
       status: input.status || 'planned',
       memo: input.memo.trim(),
       updated_by: actor.name,
@@ -669,11 +754,10 @@ export class RoadmapService {
     return saved;
   }
 
-  // 간트 타임라인 직접 주차 토글 저장
+  // 간트 타임라인 5단계 주차 직접 저장
   public static async updateWeeks(
     item: RoadmapItem,
-    nextPlanWeeks: number[],
-    nextDevWeeks: number[],
+    nextWeeks: RoadmapPhaseWeeks,
     actor: User
   ): Promise<RoadmapItem> {
     const client = getSupabaseClient();
@@ -681,15 +765,21 @@ export class RoadmapService {
       throw new Error('클라우드 DB 연결이 활성화되어 있지 않습니다.');
     }
 
-    const cleanPlan = normalizeWeekIndices(nextPlanWeeks);
-    const cleanDev = normalizeWeekIndices(nextDevWeeks);
+    const cleanPlan = normalizeWeekIndices(nextWeeks.planWeekIndices);
+    const cleanDesign = normalizeWeekIndices(nextWeeks.designWeekIndices);
+    const cleanPublish = normalizeWeekIndices(nextWeeks.publishWeekIndices);
+    const cleanDev = normalizeWeekIndices(nextWeeks.devWeekIndices);
+    const cleanQa = normalizeWeekIndices(nextWeeks.qaWeekIndices);
     const nowIso = new Date().toISOString();
 
     const { data, error } = await client
       .from('roadmap_items')
       .update({
         plan_week_indices: cleanPlan,
+        design_week_indices: cleanDesign,
+        publish_week_indices: cleanPublish,
         dev_week_indices: cleanDev,
+        qa_week_indices: cleanQa,
         updated_by: actor.name,
         updated_at: nowIso,
       })
@@ -710,7 +800,7 @@ export class RoadmapService {
       itemId: saved.id,
       itemTitle: `#${saved.itemNo} ${saved.title}`,
       actor,
-      summary: `[2027 연간 로드맵] (${actor.department}) #${saved.itemNo} ${saved.title} 간트 일정 조정 (기획 ${cleanPlan.length}W / 개발 ${cleanDev.length}W)`,
+      summary: `[2027 연간 로드맵] (${actor.department}) #${saved.itemNo} ${saved.title} 간트 일정 조정 (기획 ${cleanPlan.length}W · 디자인 ${cleanDesign.length}W · 퍼블 ${cleanPublish.length}W · 개발 ${cleanDev.length}W · QA ${cleanQa.length}W)`,
     });
 
     return saved;

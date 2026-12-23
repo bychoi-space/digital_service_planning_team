@@ -2,12 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   RoadmapCategory,
   RoadmapItem,
+  RoadmapPhaseKey,
   RoadmapPriority,
   RoadmapStatus,
   User,
 } from '../types';
 import {
   ROADMAP_MONTHS,
+  ROADMAP_PHASE_KEYS,
+  ROADMAP_PHASE_META,
   ROADMAP_PURPOSE_OPTIONS,
   ROADMAP_STATUS_META,
   ROADMAP_TARGET_QUARTER_OPTIONS,
@@ -18,9 +21,14 @@ import {
   computeRoadmapTotalScore,
   computeWaitingWeekIndices,
   formatWeekRange,
+  getDevGroupWeeks,
+  getPlanningGroupWeeks,
   getTodayWeekIndexIn2027,
   normalizeWeekIndices,
+  resolveWeekPhase,
+  togglePhaseWeek,
   type RoadmapItemInput,
+  type RoadmapPhaseWeeks,
 } from '../services/roadmapService';
 import {
   AlertCircle,
@@ -55,10 +63,9 @@ interface RoadmapViewProps {
 
 type ViewMode = 'gantt' | 'table';
 type GanttZoomMode = 'fit' | 'detail';
-type GanttBrushMode = 'view' | 'plan' | 'dev';
-type PickerBrushMode = 'plan' | 'dev';
+type GanttBrushMode = 'view' | RoadmapPhaseKey;
 
-interface RoadmapFormState {
+interface RoadmapFormState extends RoadmapPhaseWeeks {
   id?: string;
   itemNo: number;
   notionId: string;
@@ -86,8 +93,6 @@ interface RoadmapFormState {
   devWeeks: number;
   pmOwner: string;
   pmWeeks: number;
-  planWeekIndices: number[];
-  devWeekIndices: number[];
   status: RoadmapStatus;
   memo: string;
 }
@@ -128,7 +133,10 @@ function buildEmptyForm(nextNo: number): RoadmapFormState {
     pmOwner: '임태준',
     pmWeeks: 0,
     planWeekIndices: [],
+    designWeekIndices: [],
+    publishWeekIndices: [],
     devWeekIndices: [],
+    qaWeekIndices: [],
     status: 'planned',
     memo: '',
   };
@@ -164,7 +172,10 @@ function itemToFormState(item: RoadmapItem): RoadmapFormState {
     pmOwner: item.pmOwner,
     pmWeeks: item.pmWeeks,
     planWeekIndices: normalizeWeekIndices(item.planWeekIndices),
+    designWeekIndices: normalizeWeekIndices(item.designWeekIndices),
+    publishWeekIndices: normalizeWeekIndices(item.publishWeekIndices),
     devWeekIndices: normalizeWeekIndices(item.devWeekIndices),
+    qaWeekIndices: normalizeWeekIndices(item.qaWeekIndices),
     status: item.status,
     memo: item.memo,
   };
@@ -205,11 +216,9 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   const [filterOwner, setFilterOwner] = useState<string>('all');
   const [filterPurpose, setFilterPurpose] = useState<string>('all');
 
-  // 간트 직접 주차 편집 상태
+  // 간트 5단계 직접 주차 편집 상태
   const [ganttBrush, setGanttBrush] = useState<GanttBrushMode>('view');
-  const [pendingWeekEdits, setPendingWeekEdits] = useState<
-    Record<string, { planWeekIndices: number[]; devWeekIndices: number[] }>
-  >({});
+  const [pendingWeekEdits, setPendingWeekEdits] = useState<Record<string, RoadmapPhaseWeeks>>({});
   const [isSavingGantt, setIsSavingGantt] = useState<boolean>(false);
 
   // 마우스 드래그 스와이프(Grab & Pan) 상태
@@ -226,12 +235,11 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingMeta, setEditingMeta] = useState<RoadmapItem | null>(null);
   const [form, setForm] = useState<RoadmapFormState>(() => buildEmptyForm(1));
-  const [pickerBrush, setPickerBrush] = useState<PickerBrushMode>('plan');
+  const [pickerBrush, setPickerBrush] = useState<RoadmapPhaseKey>('plan');
   const [isSavingForm, setIsSavingForm] = useState<boolean>(false);
 
   const todayWeekIdx = useMemo(() => getTodayWeekIndexIn2027(), []);
 
-  // 풀스크린 ESC 단축키 지원
   useEffect(() => {
     if (!isFullscreen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -281,7 +289,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     };
   }, [onShowToast]);
 
-  // 간트 편집 중 미저장 변경을 반영한 표시용 아이템 목록
   const effectiveItems = useMemo<RoadmapItem[]>(() => {
     const keys = Object.keys(pendingWeekEdits);
     if (keys.length === 0) return items;
@@ -290,8 +297,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       if (!patch) return item;
       return {
         ...item,
-        planWeekIndices: patch.planWeekIndices,
-        devWeekIndices: patch.devWeekIndices,
+        ...patch,
       };
     });
   }, [items, pendingWeekEdits]);
@@ -378,7 +384,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     setFilterPurpose('all');
   };
 
-  // 상단 요약 지표
   const summaryStats = useMemo(() => {
     const target = filteredItems;
     const totalCount = target.length;
@@ -436,14 +441,15 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
   const pendingEditCount = Object.keys(pendingWeekEdits).length;
 
-  // 타임라인 분기 퀵 점프 & 좌우 스와이프 버튼
   const scrollToQuarter = (quarter: '1Q' | '2Q' | '3Q' | '4Q') => {
     const performScroll = () => {
       const container = ganttScrollRef.current;
       if (!container) return;
       const weekWidth = 38;
-      const targetLeft = QUARTER_START_WEEK[quarter] * weekWidth;
-      container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      container.scrollTo({
+        left: QUARTER_START_WEEK[quarter] * weekWidth,
+        behavior: 'smooth',
+      });
     };
 
     if (ganttZoom === 'fit') {
@@ -463,7 +469,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     container.scrollBy({ left: direction * step, behavior: 'smooth' });
   };
 
-  // 마우스 드래그 스와이프 핸들러 (조회 모드 · 주차 상세 모드에서 활성)
   const handleGanttMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (ganttBrush !== 'view' || ganttZoom !== 'detail') return;
     const target = e.target as HTMLElement;
@@ -496,7 +501,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     setIsPanning(false);
   };
 
-  // 브러시 모드 전환 (편집 모드 진입 시 주차 상세 자동 전환)
   const handleSelectBrush = (mode: GanttBrushMode) => {
     setGanttBrush(mode);
     if (mode !== 'view' && ganttZoom === 'fit') {
@@ -504,29 +508,19 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     }
   };
 
-  // 간트 타임라인 셀 클릭 토글
   const handleToggleGanttCell = (item: RoadmapItem, weekIdx: number) => {
     if (ganttBrush === 'view') return;
     setPendingWeekEdits((prev) => {
-      const base = prev[item.id] ?? {
+      const base: RoadmapPhaseWeeks = prev[item.id] ?? {
         planWeekIndices: item.planWeekIndices,
+        designWeekIndices: item.designWeekIndices,
+        publishWeekIndices: item.publishWeekIndices,
         devWeekIndices: item.devWeekIndices,
+        qaWeekIndices: item.qaWeekIndices,
       };
-      const targetArr =
-        ganttBrush === 'plan' ? base.planWeekIndices : base.devWeekIndices;
-      const exists = targetArr.includes(weekIdx);
-      const nextArr = exists
-        ? targetArr.filter((w) => w !== weekIdx)
-        : normalizeWeekIndices([...targetArr, weekIdx]);
-
-      const nextPatch =
-        ganttBrush === 'plan'
-          ? { planWeekIndices: nextArr, devWeekIndices: base.devWeekIndices }
-          : { planWeekIndices: base.planWeekIndices, devWeekIndices: nextArr };
-
       return {
         ...prev,
-        [item.id]: nextPatch,
+        [item.id]: togglePhaseWeek(base, ganttBrush, weekIdx),
       };
     });
   };
@@ -546,12 +540,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       for (const [id, patch] of entries) {
         const original = items.find((i) => i.id === id);
         if (!original) continue;
-        const saved = await RoadmapService.updateWeeks(
-          original,
-          patch.planWeekIndices,
-          patch.devWeekIndices,
-          currentUser
-        );
+        const saved = await RoadmapService.updateWeeks(original, patch, currentUser);
         updatedMap.set(saved.id, saved);
       }
       setItems((prev) => prev.map((i) => updatedMap.get(i.id) ?? i));
@@ -568,7 +557,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     }
   };
 
-  // 모달 열기 (신규 / 편집)
   const handleOpenCreateModal = () => {
     const maxNo = items.reduce((m, i) => (i.itemNo > m ? i.itemNo : m), 0);
     setEditingMeta(null);
@@ -591,25 +579,18 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleToggleModalWeek = (weekIdx: number) => {
-    setForm((prev) => {
-      const key = pickerBrush === 'plan' ? 'planWeekIndices' : 'devWeekIndices';
-      const current = prev[key];
-      const next = current.includes(weekIdx)
-        ? current.filter((w) => w !== weekIdx)
-        : normalizeWeekIndices([...current, weekIdx]);
-      return {
-        ...prev,
-        [key]: next,
-      };
-    });
+    setForm((prev) => ({
+      ...prev,
+      ...togglePhaseWeek(prev, pickerBrush, weekIdx),
+    }));
   };
 
-  const handleSyncWeeksFromGantt = (role: 'plan' | 'dev') => {
+  const handleSyncGroupWeeksFromGantt = (group: 'planning' | 'dev') => {
     setForm((prev) => {
-      if (role === 'plan') {
-        return { ...prev, planWeeks: prev.planWeekIndices.length };
+      if (group === 'planning') {
+        return { ...prev, planWeeks: getPlanningGroupWeeks(prev).length };
       }
-      return { ...prev, devWeeks: prev.devWeekIndices.length };
+      return { ...prev, devWeeks: getDevGroupWeeks(prev).length };
     });
   };
 
@@ -764,7 +745,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
         <div className="card roadmap-summary-card">
           <div className="roadmap-summary-label">
-            <Code2 size={16} className="roadmap-icon-emerald" />
+            <Code2 size={16} className="roadmap-icon-rose" />
             <span>커머스정보 예상 공수</span>
           </div>
           <div className="roadmap-summary-value">{formatWeeks(summaryStats.totalDevW)}</div>
@@ -905,7 +886,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           <span>조건에 맞는 로드맵 과제가 없습니다.</span>
         </div>
       ) : viewMode === 'gantt' ? (
-        /* [뷰 1] 52주 연간 타임라인 (1~12월 한눈에 + 주차 상세 스와이프 + 전체 확대보기) */
+        /* [뷰 1] 52주 연간 타임라인 (5단계 엑셀 컬러 블록) */
         <div className={`card roadmap-gantt-card ${isFullscreen ? 'is-fullscreen' : ''}`}>
           <div className="roadmap-gantt-topbar">
             <div className="roadmap-gantt-topbar-left">
@@ -913,21 +894,18 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <span className="roadmap-fullscreen-title">2027 연간 로드맵</span>
               )}
               <div className="roadmap-legend-list">
-                <span className="roadmap-legend-item">
-                  <span className="roadmap-legend-swatch is-plan" />
-                  <span>기획</span>
-                </span>
-                <span className="roadmap-legend-item">
-                  <span className="roadmap-legend-swatch is-dev" />
-                  <span>개발</span>
-                </span>
+                {ROADMAP_PHASE_KEYS.map((key) => {
+                  const meta = ROADMAP_PHASE_META[key];
+                  return (
+                    <span key={key} className="roadmap-legend-item">
+                      <span className={`roadmap-legend-swatch ${meta.classKey}`} />
+                      <span>{meta.label}</span>
+                    </span>
+                  );
+                })}
                 <span className="roadmap-legend-item">
                   <span className="roadmap-legend-swatch is-wait" />
                   <span>대기</span>
-                </span>
-                <span className="roadmap-legend-item">
-                  <span className="roadmap-legend-swatch is-carryover" />
-                  <span>28년 이월</span>
                 </span>
                 <span className="roadmap-legend-item">
                   <span className="roadmap-legend-swatch is-required-no" />
@@ -937,7 +915,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
             </div>
 
             <div className="roadmap-gantt-topbar-right">
-              {/* 줌 토글: 1~12월 한눈에 vs 주차 상세 */}
               <div className="roadmap-zoom-group" role="group" aria-label="타임라인 배율">
                 <button
                   type="button"
@@ -955,7 +932,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 </button>
               </div>
 
-              {/* 주차 상세 모드 전용 분기 스와이프 퀵 이동 */}
               {ganttZoom === 'detail' && (
                 <div className="roadmap-swipe-nav" role="group" aria-label="분기 빠른 이동">
                   <button
@@ -989,7 +965,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 </div>
               )}
 
-              {/* 주차 직접 편집 브러시 */}
+              {/* 5단계 직접 편집 브러시 */}
               <div className="roadmap-brush-group" role="group" aria-label="타임라인 직접 편집">
                 <button
                   type="button"
@@ -998,24 +974,21 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 >
                   조회
                 </button>
-                <button
-                  type="button"
-                  className={`roadmap-brush-btn is-plan-brush ${
-                    ganttBrush === 'plan' ? 'is-active' : ''
-                  }`}
-                  onClick={() => handleSelectBrush('plan')}
-                >
-                  기획 편집
-                </button>
-                <button
-                  type="button"
-                  className={`roadmap-brush-btn is-dev-brush ${
-                    ganttBrush === 'dev' ? 'is-active' : ''
-                  }`}
-                  onClick={() => handleSelectBrush('dev')}
-                >
-                  개발 편집
-                </button>
+                {ROADMAP_PHASE_KEYS.map((key) => {
+                  const meta = ROADMAP_PHASE_META[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`roadmap-brush-btn is-${key}-brush ${
+                        ganttBrush === key ? 'is-active' : ''
+                      }`}
+                      onClick={() => handleSelectBrush(key)}
+                    >
+                      {meta.shortLabel}
+                    </button>
+                  );
+                })}
               </div>
 
               {pendingEditCount > 0 && (
@@ -1040,7 +1013,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 </div>
               )}
 
-              {/* 전체 확대보기 토글 */}
               <button
                 type="button"
                 className="btn btn-secondary roadmap-fullscreen-btn"
@@ -1131,11 +1103,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
               <tbody>
                 {filteredItems.map((item) => {
                   const completion = computePlannedCompletion(item);
-                  const planSet = new Set(item.planWeekIndices);
-                  const devSet = new Set(item.devWeekIndices);
-                  const waitSet = new Set(
-                    computeWaitingWeekIndices(item.planWeekIndices, item.devWeekIndices)
-                  );
+                  const waitSet = new Set(computeWaitingWeekIndices(item));
                   const isDirty = Boolean(pendingWeekEdits[item.id]);
 
                   return (
@@ -1210,43 +1178,15 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                       </td>
 
                       {ROADMAP_WEEKS.map((w) => {
-                        const isPlan = planSet.has(w.index);
-                        const isDev = devSet.has(w.index);
-                        const isWait = !isPlan && !isDev && waitSet.has(w.index);
-                        const barType =
-                          isPlan && isDev
-                            ? 'is-both'
-                            : isPlan
-                              ? 'is-plan'
-                              : isDev
-                                ? 'is-dev'
-                                : '';
-
-                        const prevSame =
-                          barType !== '' &&
-                          ((barType === 'is-plan' &&
-                            planSet.has(w.index - 1) &&
-                            !devSet.has(w.index - 1)) ||
-                            (barType === 'is-dev' &&
-                              devSet.has(w.index - 1) &&
-                              !planSet.has(w.index - 1)) ||
-                            (barType === 'is-both' &&
-                              planSet.has(w.index - 1) &&
-                              devSet.has(w.index - 1)));
-                        const nextSame =
-                          barType !== '' &&
-                          ((barType === 'is-plan' &&
-                            planSet.has(w.index + 1) &&
-                            !devSet.has(w.index + 1)) ||
-                            (barType === 'is-dev' &&
-                              devSet.has(w.index + 1) &&
-                              !planSet.has(w.index + 1)) ||
-                            (barType === 'is-both' &&
-                              planSet.has(w.index + 1) &&
-                              devSet.has(w.index + 1)));
-
+                        const phase = resolveWeekPhase(item, w.index);
+                        const prevPhase =
+                          w.index > 0 ? resolveWeekPhase(item, w.index - 1) : null;
+                        const nextPhase =
+                          w.index < 51 ? resolveWeekPhase(item, w.index + 1) : null;
+                        const isWait = !phase && waitSet.has(w.index);
                         const isCarryoverEdge =
                           w.index === 51 && completion.carryoverWeeks > 0;
+                        const phaseMeta = phase ? ROADMAP_PHASE_META[phase] : null;
 
                         return (
                           <td
@@ -1258,28 +1198,24 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                             }`}
                             onClick={() => handleToggleGanttCell(item, w.index)}
                             title={`${item.title} · ${w.label}${
-                              isPlan && isDev
-                                ? ' (기획+개발)'
-                                : isPlan
-                                  ? ` (기획: ${item.planOwner || '-'})`
-                                  : isDev
-                                    ? ` (개발: ${item.devOwner || '-'}${
-                                        isCarryoverEdge
-                                          ? `, 28년 이월 +${completion.carryoverWeeks}W`
-                                          : ''
-                                      })`
-                                    : isWait
-                                      ? ' (개발 대기)'
+                              phaseMeta
+                                ? ` (${phaseMeta.label}${
+                                    isCarryoverEdge
+                                      ? `, 28년 이월 +${completion.carryoverWeeks}W`
                                       : ''
+                                  })`
+                                : isWait
+                                  ? ' (개발 대기)'
+                                  : ''
                             }`}
                           >
-                            {barType ? (
+                            {phaseMeta ? (
                               <span
-                                className={`roadmap-gantt-bar ${barType} ${
-                                  !prevSame ? 'is-bar-start' : ''
-                                } ${!nextSame ? 'is-bar-end' : ''} ${
-                                  isCarryoverEdge ? 'is-carryover-edge' : ''
-                                }`}
+                                className={`roadmap-gantt-bar ${phaseMeta.classKey} ${
+                                  !prevPhase ? 'is-bar-start' : ''
+                                } ${!nextPhase ? 'is-bar-end' : ''} ${
+                                  prevPhase && prevPhase !== phase ? 'is-phase-join' : ''
+                                } ${isCarryoverEdge ? 'is-carryover-edge' : ''}`}
                               />
                             ) : isWait ? (
                               <span className="roadmap-gantt-wait-line" />
@@ -1295,7 +1231,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           </div>
         </div>
       ) : (
-        /* [뷰 2] 과제 목록 표 — 개별 컬럼 분리, 깔끔한 최소 정보 */
+        /* [뷰 2] 과제 목록 표 */
         <div className="card roadmap-table-card">
           <div className="roadmap-table-scroll">
             <table className="roadmap-list-table">
@@ -1511,19 +1447,19 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     </div>
                     {item.planOwner && (
                       <div>
-                        <span className="roadmap-sub-muted">기획: </span>
+                        <span className="roadmap-sub-muted">기획팀: </span>
                         <strong>
                           {item.planOwner} {formatWeeks(item.planWeeks)} (
-                          {formatWeekRange(item.planWeekIndices)})
+                          {formatWeekRange(getPlanningGroupWeeks(item))})
                         </strong>
                       </div>
                     )}
                     {item.devOwner && (
                       <div>
-                        <span className="roadmap-sub-muted">개발: </span>
+                        <span className="roadmap-sub-muted">개발팀: </span>
                         <strong>
                           {item.devOwner} {formatWeeks(item.devWeeks)} (
-                          {formatWeekRange(item.devWeekIndices)})
+                          {formatWeekRange(getDevGroupWeeks(item))})
                         </strong>
                       </div>
                     )}
@@ -1547,7 +1483,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
         </div>
       )}
 
-      {/* 하단 담당자별 월간 투입 현황 테이블 (정렬 보정 완료) */}
+      {/* 하단 담당자별 월간 투입 현황 테이블 */}
       {!isLoading && ownerMonthlyLoads.length > 0 && (
         <div className="card roadmap-load-card">
           <div className="roadmap-load-header">
@@ -2028,7 +1964,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   <div className="roadmap-modal-section-title">파트별 담당자 및 예상 공수 (W)</div>
                   <div className="roadmap-form-grid-3">
                     <div className="roadmap-part-box is-plan">
-                      <div className="roadmap-part-box-title">서비스기획</div>
+                      <div className="roadmap-part-box-title">서비스기획 (기획·디·퍼)</div>
                       <div className="roadmap-part-inputs">
                         <input
                           type="text"
@@ -2057,7 +1993,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     </div>
 
                     <div className="roadmap-part-box is-dev">
-                      <div className="roadmap-part-box-title">커머스정보 (개발)</div>
+                      <div className="roadmap-part-box-title">커머스정보 (개발·QA)</div>
                       <div className="roadmap-part-inputs">
                         <input
                           type="text"
@@ -2116,45 +2052,46 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   </div>
                 </div>
 
-                {/* 5. 52주 일정 피커 */}
+                {/* 5. 52주 5단계 일정 피커 */}
                 <div className="roadmap-modal-section">
                   <div className="roadmap-modal-section-head">
-                    <div className="roadmap-modal-section-title">52주 연간 일정 배치</div>
+                    <div className="roadmap-modal-section-title">52주 5단계 일정 배치</div>
                     <div className="roadmap-picker-toolbar">
-                      <button
-                        type="button"
-                        className={`roadmap-brush-btn is-plan-brush ${
-                          pickerBrush === 'plan' ? 'is-active' : ''
-                        }`}
-                        onClick={() => setPickerBrush('plan')}
-                      >
-                        기획 선택 ({form.planWeekIndices.length}W)
-                      </button>
-                      <button
-                        type="button"
-                        className={`roadmap-brush-btn is-dev-brush ${
-                          pickerBrush === 'dev' ? 'is-active' : ''
-                        }`}
-                        onClick={() => setPickerBrush('dev')}
-                      >
-                        개발 선택 ({form.devWeekIndices.length}W)
-                      </button>
+                      {ROADMAP_PHASE_KEYS.map((key) => {
+                        const meta = ROADMAP_PHASE_META[key];
+                        const count = form[meta.fieldKey].length;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`roadmap-brush-btn is-${key}-brush ${
+                              pickerBrush === key ? 'is-active' : ''
+                            }`}
+                            onClick={() => setPickerBrush(key)}
+                          >
+                            {meta.shortLabel} ({count}W)
+                          </button>
+                        );
+                      })}
                       <button
                         type="button"
                         className="btn btn-secondary roadmap-mini-btn"
-                        onClick={() => handleSyncWeeksFromGantt(pickerBrush)}
+                        onClick={() =>
+                          handleSyncGroupWeeksFromGantt(
+                            pickerBrush === 'dev' || pickerBrush === 'qa' ? 'dev' : 'planning'
+                          )
+                        }
                       >
-                        선택 주수 → 공수 반영
+                        합계 → 공수 반영
                       </button>
                       <button
                         type="button"
                         className="btn btn-secondary roadmap-mini-btn"
                         onClick={() =>
-                          setForm((prev) =>
-                            pickerBrush === 'plan'
-                              ? { ...prev, planWeekIndices: [] }
-                              : { ...prev, devWeekIndices: [] }
-                          )
+                          setForm((prev) => ({
+                            ...prev,
+                            [ROADMAP_PHASE_META[pickerBrush].fieldKey]: [],
+                          }))
                         }
                       >
                         선택 비우기
@@ -2170,23 +2107,19 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                         </div>
                         <div className="roadmap-picker-weeks-row">
                           {ROADMAP_WEEKS.slice(m.startWeekIdx, m.endWeekIdx + 1).map((w) => {
-                            const isPlan = form.planWeekIndices.includes(w.index);
-                            const isDev = form.devWeekIndices.includes(w.index);
-                            const cls =
-                              isPlan && isDev
-                                ? 'is-both'
-                                : isPlan
-                                  ? 'is-plan'
-                                  : isDev
-                                    ? 'is-dev'
-                                    : '';
+                            const phase = resolveWeekPhase(form, w.index);
+                            const cls = phase ? ROADMAP_PHASE_META[phase].classKey : '';
                             return (
                               <button
                                 key={w.index}
                                 type="button"
                                 className={`roadmap-picker-week-btn ${cls}`}
                                 onClick={() => handleToggleModalWeek(w.index)}
-                                title={w.label}
+                                title={
+                                  phase
+                                    ? `${w.label} (${ROADMAP_PHASE_META[phase].label})`
+                                    : w.label
+                                }
                               >
                                 {w.shortLabel}
                               </button>
@@ -2198,12 +2131,16 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   </div>
 
                   <div className="roadmap-picker-summary">
-                    <span>
-                      기획 구간: <strong>{formatWeekRange(form.planWeekIndices)}</strong>
-                    </span>
-                    <span>
-                      개발 구간: <strong>{formatWeekRange(form.devWeekIndices)}</strong>
-                    </span>
+                    {ROADMAP_PHASE_KEYS.map((key) => {
+                      const meta = ROADMAP_PHASE_META[key];
+                      const arr = form[meta.fieldKey];
+                      if (arr.length === 0) return null;
+                      return (
+                        <span key={key}>
+                          {meta.label}: <strong>{formatWeekRange(arr)}</strong>
+                        </span>
+                      );
+                    })}
                     <span>
                       완료 예정(간트):{' '}
                       <strong className={`is-complete-${modalPreviewCompletion.tone}`}>
