@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   RoadmapCategory,
   RoadmapItem,
@@ -27,12 +27,16 @@ import {
   Briefcase,
   CalendarRange,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Edit2,
   ExternalLink,
   FileText,
   Layers,
   Link2,
+  Maximize2,
+  Minimize2,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -50,6 +54,7 @@ interface RoadmapViewProps {
 }
 
 type ViewMode = 'gantt' | 'table';
+type GanttZoomMode = 'fit' | 'detail';
 type GanttBrushMode = 'view' | 'plan' | 'dev';
 type PickerBrushMode = 'plan' | 'dev';
 
@@ -86,6 +91,13 @@ interface RoadmapFormState {
   status: RoadmapStatus;
   memo: string;
 }
+
+const QUARTER_START_WEEK: Record<'1Q' | '2Q' | '3Q' | '4Q', number> = {
+  '1Q': 0,
+  '2Q': 13,
+  '3Q': 26,
+  '4Q': 39,
+};
 
 function buildEmptyForm(nextNo: number): RoadmapFormState {
   return {
@@ -183,8 +195,10 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
-  // 뷰 및 필터 상태
+  // 뷰, 줌, 풀스크린, 필터 상태
   const [viewMode, setViewMode] = useState<ViewMode>('gantt');
+  const [ganttZoom, setGanttZoom] = useState<GanttZoomMode>('fit');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterQuarter, setFilterQuarter] = useState<string>('all');
   const [filterRequired, setFilterRequired] = useState<'all' | 'required' | 'optional'>('all');
@@ -198,6 +212,16 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   >({});
   const [isSavingGantt, setIsSavingGantt] = useState<boolean>(false);
 
+  // 마우스 드래그 스와이프(Grab & Pan) 상태
+  const ganttScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startScrollLeft: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+
   // 등록 · 수정 모달 상태
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingMeta, setEditingMeta] = useState<RoadmapItem | null>(null);
@@ -206,6 +230,18 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   const [isSavingForm, setIsSavingForm] = useState<boolean>(false);
 
   const todayWeekIdx = useMemo(() => getTodayWeekIndexIn2027(), []);
+
+  // 풀스크린 ESC 단축키 지원
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isModalOpen) {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, isModalOpen]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -260,7 +296,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     });
   }, [items, pendingWeekEdits]);
 
-  // 필터 선택지 추출
   const quarterOptions = useMemo(() => {
     const set = new Set<string>();
     effectiveItems.forEach((i) => {
@@ -343,7 +378,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     setFilterPurpose('all');
   };
 
-  // 상단 요약 지표 (현재 필터 기준)
+  // 상단 요약 지표
   const summaryStats = useMemo(() => {
     const target = filteredItems;
     const totalCount = target.length;
@@ -394,13 +429,80 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     };
   }, [filteredItems]);
 
-  // 하단 담당자별 월간 부하 집계 (전체 과제 기준 — 담당자 필터 시에도 필터된 항목 반영)
   const ownerMonthlyLoads = useMemo(
     () => computeOwnerMonthlyLoads(filteredItems),
     [filteredItems]
   );
 
   const pendingEditCount = Object.keys(pendingWeekEdits).length;
+
+  // 타임라인 분기 퀵 점프 & 좌우 스와이프 버튼
+  const scrollToQuarter = (quarter: '1Q' | '2Q' | '3Q' | '4Q') => {
+    const performScroll = () => {
+      const container = ganttScrollRef.current;
+      if (!container) return;
+      const weekWidth = 38;
+      const targetLeft = QUARTER_START_WEEK[quarter] * weekWidth;
+      container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+    };
+
+    if (ganttZoom === 'fit') {
+      setGanttZoom('detail');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(performScroll);
+      });
+    } else {
+      performScroll();
+    }
+  };
+
+  const swipeTimelineBy = (direction: -1 | 1) => {
+    const container = ganttScrollRef.current;
+    if (!container) return;
+    const step = Math.max(320, Math.round(container.clientWidth * 0.55));
+    container.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
+
+  // 마우스 드래그 스와이프 핸들러 (조회 모드 · 주차 상세 모드에서 활성)
+  const handleGanttMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (ganttBrush !== 'view' || ganttZoom !== 'detail') return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, select')) return;
+    const container = ganttScrollRef.current;
+    if (!container) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      startScrollLeft: container.scrollLeft,
+      moved: false,
+    };
+    setIsPanning(true);
+  };
+
+  const handleGanttMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current.active) return;
+    const container = ganttScrollRef.current;
+    if (!container) return;
+    const delta = e.clientX - dragStateRef.current.startX;
+    if (Math.abs(delta) > 4) {
+      dragStateRef.current.moved = true;
+    }
+    container.scrollLeft = dragStateRef.current.startScrollLeft - delta;
+  };
+
+  const handleGanttMouseEnd = () => {
+    if (!dragStateRef.current.active) return;
+    dragStateRef.current.active = false;
+    setIsPanning(false);
+  };
+
+  // 브러시 모드 전환 (편집 모드 진입 시 주차 상세 자동 전환)
+  const handleSelectBrush = (mode: GanttBrushMode) => {
+    setGanttBrush(mode);
+    if (mode !== 'view' && ganttZoom === 'fit') {
+      setGanttZoom('detail');
+    }
+  };
 
   // 간트 타임라인 셀 클릭 토글
   const handleToggleGanttCell = (item: RoadmapItem, weekIdx: number) => {
@@ -534,7 +636,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           : [...prev, saved];
         return next.sort((a, b) => a.itemNo - b.itemNo);
       });
-      // 동일 항목에 보류 중이던 간트 패치 제거
       setPendingWeekEdits((prev) => {
         if (!prev[saved.id]) return prev;
         const copy = { ...prev };
@@ -780,7 +881,10 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
               role="tab"
               aria-selected={viewMode === 'table'}
               className={`roadmap-toggle-btn ${viewMode === 'table' ? 'is-active' : ''}`}
-              onClick={() => setViewMode('table')}
+              onClick={() => {
+                setIsFullscreen(false);
+                setViewMode('table');
+              }}
             >
               <Table2 size={16} />
               <span>과제 목록 표</span>
@@ -801,58 +905,116 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           <span>조건에 맞는 로드맵 과제가 없습니다.</span>
         </div>
       ) : viewMode === 'gantt' ? (
-        /* [뷰 1] 52주 연간 타임라인 간트 뷰 */
-        <div className="card roadmap-gantt-card">
+        /* [뷰 1] 52주 연간 타임라인 (1~12월 한눈에 + 주차 상세 스와이프 + 전체 확대보기) */
+        <div className={`card roadmap-gantt-card ${isFullscreen ? 'is-fullscreen' : ''}`}>
           <div className="roadmap-gantt-topbar">
-            <div className="roadmap-legend-list">
-              <span className="roadmap-legend-item">
-                <span className="roadmap-legend-swatch is-plan" />
-                <span>서비스기획</span>
-              </span>
-              <span className="roadmap-legend-item">
-                <span className="roadmap-legend-swatch is-dev" />
-                <span>커머스정보(개발)</span>
-              </span>
-              <span className="roadmap-legend-item">
-                <span className="roadmap-legend-swatch is-both" />
-                <span>기획·개발 병행</span>
-              </span>
-              <span className="roadmap-legend-item">
-                <span className="roadmap-legend-swatch is-wait" />
-                <span>개발 대기 구간</span>
-              </span>
-              <span className="roadmap-legend-item">
-                <span className="roadmap-legend-swatch is-carryover" />
-                <span>익년(28년) 이월</span>
-              </span>
+            <div className="roadmap-gantt-topbar-left">
+              {isFullscreen && (
+                <span className="roadmap-fullscreen-title">2027 연간 로드맵</span>
+              )}
+              <div className="roadmap-legend-list">
+                <span className="roadmap-legend-item">
+                  <span className="roadmap-legend-swatch is-plan" />
+                  <span>기획</span>
+                </span>
+                <span className="roadmap-legend-item">
+                  <span className="roadmap-legend-swatch is-dev" />
+                  <span>개발</span>
+                </span>
+                <span className="roadmap-legend-item">
+                  <span className="roadmap-legend-swatch is-wait" />
+                  <span>대기</span>
+                </span>
+                <span className="roadmap-legend-item">
+                  <span className="roadmap-legend-swatch is-carryover" />
+                  <span>28년 이월</span>
+                </span>
+                <span className="roadmap-legend-item">
+                  <span className="roadmap-required-dot" />
+                  <span>필수</span>
+                </span>
+              </div>
             </div>
 
-            <div className="roadmap-brush-controls">
-              <div className="roadmap-brush-group" role="group" aria-label="타임라인 직접 편집 모드">
+            <div className="roadmap-gantt-topbar-right">
+              {/* 줌 토글: 1~12월 한눈에 vs 주차 상세 */}
+              <div className="roadmap-zoom-group" role="group" aria-label="타임라인 배율">
+                <button
+                  type="button"
+                  className={`roadmap-zoom-btn ${ganttZoom === 'fit' ? 'is-active' : ''}`}
+                  onClick={() => setGanttZoom('fit')}
+                >
+                  1~12월 한눈에
+                </button>
+                <button
+                  type="button"
+                  className={`roadmap-zoom-btn ${ganttZoom === 'detail' ? 'is-active' : ''}`}
+                  onClick={() => setGanttZoom('detail')}
+                >
+                  주차 상세
+                </button>
+              </div>
+
+              {/* 주차 상세 모드 전용 분기 스와이프 퀵 이동 */}
+              {ganttZoom === 'detail' && (
+                <div className="roadmap-swipe-nav" role="group" aria-label="분기 빠른 이동">
+                  <button
+                    type="button"
+                    className="roadmap-swipe-arrow-btn"
+                    onClick={() => swipeTimelineBy(-1)}
+                    aria-label="이전 구간으로 이동"
+                    title="이전 구간"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  {(['1Q', '2Q', '3Q', '4Q'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="roadmap-quarter-jump-btn"
+                      onClick={() => scrollToQuarter(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="roadmap-swipe-arrow-btn"
+                    onClick={() => swipeTimelineBy(1)}
+                    aria-label="다음 구간으로 이동"
+                    title="다음 구간"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+
+              {/* 주차 직접 편집 브러시 */}
+              <div className="roadmap-brush-group" role="group" aria-label="타임라인 직접 편집">
                 <button
                   type="button"
                   className={`roadmap-brush-btn ${ganttBrush === 'view' ? 'is-active' : ''}`}
-                  onClick={() => setGanttBrush('view')}
+                  onClick={() => handleSelectBrush('view')}
                 >
-                  조회 모드
+                  조회
                 </button>
                 <button
                   type="button"
                   className={`roadmap-brush-btn is-plan-brush ${
                     ganttBrush === 'plan' ? 'is-active' : ''
                   }`}
-                  onClick={() => setGanttBrush('plan')}
+                  onClick={() => handleSelectBrush('plan')}
                 >
-                  기획 주차 편집
+                  기획 편집
                 </button>
                 <button
                   type="button"
                   className={`roadmap-brush-btn is-dev-brush ${
                     ganttBrush === 'dev' ? 'is-active' : ''
                   }`}
-                  onClick={() => setGanttBrush('dev')}
+                  onClick={() => handleSelectBrush('dev')}
                 >
-                  개발 주차 편집
+                  개발 편집
                 </button>
               </div>
 
@@ -860,7 +1022,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <div className="roadmap-pending-actions">
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary roadmap-compact-btn"
                     onClick={handleDiscardGanttEdits}
                     disabled={isSavingGantt}
                   >
@@ -868,67 +1030,100 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary roadmap-compact-btn"
                     onClick={() => void handleSaveGanttEdits()}
                     disabled={isSavingGantt}
                   >
                     <Save size={15} />
-                    <span>
-                      {isSavingGantt ? '저장 중...' : `일정 저장 (${pendingEditCount}건)`}
-                    </span>
+                    <span>{isSavingGantt ? '저장 중...' : `저장 (${pendingEditCount})`}</span>
                   </button>
                 </div>
               )}
+
+              {/* 전체 확대보기 토글 */}
+              <button
+                type="button"
+                className="btn btn-secondary roadmap-fullscreen-btn"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                title={isFullscreen ? '원래 크기로 축소 (ESC)' : '타임라인 전체 확대보기'}
+              >
+                {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                <span>{isFullscreen ? '축소하기' : '전체 확대보기'}</span>
+              </button>
             </div>
           </div>
 
-          <div className="roadmap-gantt-scroll">
+          <div
+            ref={ganttScrollRef}
+            className={`roadmap-gantt-scroll ${
+              ganttZoom === 'detail' && ganttBrush === 'view' ? 'is-pannable' : ''
+            } ${isPanning ? 'is-panning' : ''}`}
+            onMouseDown={handleGanttMouseDown}
+            onMouseMove={handleGanttMouseMove}
+            onMouseUp={handleGanttMouseEnd}
+            onMouseLeave={handleGanttMouseEnd}
+          >
             <table
               className={`roadmap-gantt-table ${
-                ganttBrush !== 'view' ? 'is-brush-editing' : ''
-              }`}
+                ganttZoom === 'fit' ? 'is-zoom-fit' : 'is-zoom-detail'
+              } ${ganttBrush !== 'view' ? 'is-brush-editing' : ''}`}
             >
+              <colgroup>
+                <col className="rm-gantt-col-no" />
+                <col className="rm-gantt-col-title" />
+                <col className="rm-gantt-col-owners" />
+                {ROADMAP_WEEKS.map((w) => (
+                  <col key={w.index} className="rm-gantt-col-week" />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
-                  <th rowSpan={2} className="roadmap-col-sticky-no">
+                  <th
+                    rowSpan={ganttZoom === 'detail' ? 2 : 1}
+                    className="roadmap-col-sticky-no"
+                  >
                     No
                   </th>
-                  <th rowSpan={2} className="roadmap-col-sticky-title">
-                    과제명 · 발의처 · Notion
+                  <th
+                    rowSpan={ganttZoom === 'detail' ? 2 : 1}
+                    className="roadmap-col-sticky-title"
+                  >
+                    과제명
                   </th>
-                  <th rowSpan={2} className="roadmap-col-sticky-schedule">
-                    목표(착수) / 완료(간트)
-                  </th>
-                  <th rowSpan={2} className="roadmap-col-sticky-owners">
-                    담당자 · 공수
+                  <th
+                    rowSpan={ganttZoom === 'detail' ? 2 : 1}
+                    className="roadmap-col-sticky-owners"
+                  >
+                    담당 · 공수
                   </th>
                   {ROADMAP_MONTHS.map((m) => (
                     <th
                       key={m.shortName}
                       colSpan={m.weekCount}
-                      className={`roadmap-month-th q-${m.quarter.toLowerCase()}`}
+                      className={`roadmap-month-th q-${m.quarter.toLowerCase()} is-month-start`}
                     >
-                      {m.krLabel} ({m.quarter})
+                      {ganttZoom === 'fit' ? m.krLabel : `${m.krLabel} (${m.quarter})`}
                     </th>
                   ))}
                 </tr>
-                <tr>
-                  {ROADMAP_WEEKS.map((w) => (
-                    <th
-                      key={w.index}
-                      className={`roadmap-week-th q-${w.quarter.toLowerCase()} ${
-                        w.weekOfMonth === 1 ? 'is-month-start' : ''
-                      } ${w.index === todayWeekIdx ? 'is-today-col' : ''}`}
-                    >
-                      {w.shortLabel}
-                    </th>
-                  ))}
-                </tr>
+                {ganttZoom === 'detail' && (
+                  <tr>
+                    {ROADMAP_WEEKS.map((w) => (
+                      <th
+                        key={w.index}
+                        className={`roadmap-week-th q-${w.quarter.toLowerCase()} ${
+                          w.weekOfMonth === 1 ? 'is-month-start' : ''
+                        } ${w.index === todayWeekIdx ? 'is-today-col' : ''}`}
+                      >
+                        {w.shortLabel}
+                      </th>
+                    ))}
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {filteredItems.map((item) => {
                   const completion = computePlannedCompletion(item);
-                  const totalScore = computeRoadmapTotalScore(item);
                   const planSet = new Set(item.planWeekIndices);
                   const devSet = new Set(item.devWeekIndices);
                   const waitSet = new Set(
@@ -942,88 +1137,71 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                       className={`roadmap-gantt-row ${isDirty ? 'is-dirty-row' : ''}`}
                     >
                       <td className="roadmap-col-sticky-no">
-                        <span className="roadmap-no-pill">{item.itemNo}</span>
+                        <span
+                          className={`roadmap-no-pill ${
+                            item.isRequired ? 'is-required-no' : ''
+                          }`}
+                          title={item.isRequired ? '필수 과제 (Y)' : '일반 과제'}
+                        >
+                          {item.itemNo}
+                        </span>
                       </td>
 
                       <td className="roadmap-col-sticky-title">
-                        <div className="roadmap-title-cell">
-                          <div className="roadmap-title-top">
-                            <button
-                              type="button"
-                              className="roadmap-title-link-btn"
-                              onClick={() => handleOpenEditModal(item)}
-                            >
-                              {item.title}
-                            </button>
-                          </div>
-                          <div className="roadmap-title-meta">
-                            {item.isRequired && (
-                              <span className="roadmap-badge is-required">필수</span>
-                            )}
-                            <span className="roadmap-badge is-score">{totalScore}점</span>
-                            {item.domain && (
-                              <span className="roadmap-meta-text">{item.domain}</span>
-                            )}
-                            {item.origin && (
-                              <span className="roadmap-meta-text">· {item.origin}</span>
-                            )}
-                            {item.notionUrl ? (
-                              <a
-                                href={item.notionUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="roadmap-notion-chip is-linked"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <ExternalLink size={13} />
-                                <span>Notion {item.notionId || '링크'}</span>
-                              </a>
-                            ) : (
-                              <span className="roadmap-notion-chip is-empty">Notion 미연결</span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="roadmap-col-sticky-schedule">
-                        <div className="roadmap-schedule-dual">
-                          <div className="roadmap-sched-line">
-                            <span className="roadmap-sched-tag is-target">착수</span>
-                            <span className="roadmap-sched-val">{item.targetQuarter}</span>
-                          </div>
-                          <div className="roadmap-sched-line">
+                        <div className="roadmap-slim-title-row">
+                          {item.isRequired && (
                             <span
-                              className={`roadmap-sched-tag is-complete-${completion.tone}`}
+                              className="roadmap-required-dot"
+                              title="필수 과제 (Y)"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="roadmap-title-link-btn is-slim"
+                            onClick={() => handleOpenEditModal(item)}
+                            title={`${item.title} (${item.origin || '-'} · 착수 ${
+                              item.targetQuarter
+                            } / 완료 ${completion.quarterLabel} ${completion.weekLabel})`}
+                          >
+                            {item.title}
+                          </button>
+                          {item.notionUrl && (
+                            <a
+                              href={item.notionUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="roadmap-notion-icon-link"
+                              onClick={(e) => e.stopPropagation()}
+                              title={`Notion #${item.notionId || '열기'}`}
+                              aria-label={`${item.title} Notion 열기`}
                             >
-                              완료
-                            </span>
-                            <span
-                              className={`roadmap-sched-val is-complete-${completion.tone}`}
-                            >
-                              {completion.quarterLabel} · {completion.weekLabel}
-                            </span>
-                          </div>
+                              <ExternalLink size={14} />
+                            </a>
+                          )}
                         </div>
                       </td>
 
                       <td className="roadmap-col-sticky-owners">
                         <div className="roadmap-owners-stack">
-                          <div className="roadmap-owner-line">
-                            <span className="roadmap-role-dot is-plan" />
-                            <span>
-                              {item.planOwner
-                                ? `${item.planOwner} ${formatWeeks(item.planWeeks)}`
-                                : '기획 없음'}
-                            </span>
-                          </div>
-                          <div className="roadmap-owner-line">
-                            <span className="roadmap-role-dot is-dev" />
-                            <span>
-                              {item.devOwner
-                                ? `${item.devOwner} ${formatWeeks(item.devWeeks)}`
-                                : '개발 미정'}
-                            </span>
-                          </div>
+                          {item.planOwner && (
+                            <div className="roadmap-owner-line">
+                              <span className="roadmap-role-dot is-plan" />
+                              <span>
+                                {item.planOwner} {formatWeeks(item.planWeeks)}
+                              </span>
+                            </div>
+                          )}
+                          {item.devOwner && (
+                            <div className="roadmap-owner-line">
+                              <span className="roadmap-role-dot is-dev" />
+                              <span>
+                                {item.devOwner} {formatWeeks(item.devWeeks)}
+                              </span>
+                            </div>
+                          )}
+                          {!item.planOwner && !item.devOwner && (
+                            <div className="roadmap-owner-line is-muted">미배정</div>
+                          )}
                         </div>
                       </td>
 
@@ -1042,14 +1220,26 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
                         const prevSame =
                           barType !== '' &&
-                          ((barType === 'is-plan' && planSet.has(w.index - 1) && !devSet.has(w.index - 1)) ||
-                            (barType === 'is-dev' && devSet.has(w.index - 1) && !planSet.has(w.index - 1)) ||
-                            (barType === 'is-both' && planSet.has(w.index - 1) && devSet.has(w.index - 1)));
+                          ((barType === 'is-plan' &&
+                            planSet.has(w.index - 1) &&
+                            !devSet.has(w.index - 1)) ||
+                            (barType === 'is-dev' &&
+                              devSet.has(w.index - 1) &&
+                              !planSet.has(w.index - 1)) ||
+                            (barType === 'is-both' &&
+                              planSet.has(w.index - 1) &&
+                              devSet.has(w.index - 1)));
                         const nextSame =
                           barType !== '' &&
-                          ((barType === 'is-plan' && planSet.has(w.index + 1) && !devSet.has(w.index + 1)) ||
-                            (barType === 'is-dev' && devSet.has(w.index + 1) && !planSet.has(w.index + 1)) ||
-                            (barType === 'is-both' && planSet.has(w.index + 1) && devSet.has(w.index + 1)));
+                          ((barType === 'is-plan' &&
+                            planSet.has(w.index + 1) &&
+                            !devSet.has(w.index + 1)) ||
+                            (barType === 'is-dev' &&
+                              devSet.has(w.index + 1) &&
+                              !planSet.has(w.index + 1)) ||
+                            (barType === 'is-both' &&
+                              planSet.has(w.index + 1) &&
+                              devSet.has(w.index + 1)));
 
                         const isCarryoverEdge =
                           w.index === 51 && completion.carryoverWeeks > 0;
@@ -1069,7 +1259,11 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                                 : isPlan
                                   ? ` (기획: ${item.planOwner || '-'})`
                                   : isDev
-                                    ? ` (개발: ${item.devOwner || '-'})`
+                                    ? ` (개발: ${item.devOwner || '-'}${
+                                        isCarryoverEdge
+                                          ? `, 28년 이월 +${completion.carryoverWeeks}W`
+                                          : ''
+                                      })`
                                     : isWait
                                       ? ' (개발 대기)'
                                       : ''
@@ -1097,22 +1291,22 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           </div>
         </div>
       ) : (
-        /* [뷰 2] 과제 목록 표 (데스크톱 표 + 모바일 카드) */
+        /* [뷰 2] 과제 목록 표 — 개별 컬럼 분리, 깔끔한 최소 정보 */
         <div className="card roadmap-table-card">
           <div className="roadmap-table-scroll">
             <table className="roadmap-list-table">
               <thead>
                 <tr>
-                  <th className="rm-th-no">No</th>
-                  <th className="rm-th-notion">Notion</th>
-                  <th className="rm-th-title">과제 내용 · 참고사항</th>
-                  <th className="rm-th-origin">발의처 · 도메인</th>
-                  <th className="rm-th-target">목표 분기 (착수)</th>
-                  <th className="rm-th-complete">완료 예정 (간트)</th>
-                  <th className="rm-th-score">우선순위 · 점수</th>
-                  <th className="rm-th-effort">기획 / 개발 / PM</th>
-                  <th className="rm-th-status">상태</th>
-                  <th className="rm-th-actions">관리</th>
+                  <th className="rm-th-center">No</th>
+                  <th>과제명</th>
+                  <th>발의처</th>
+                  <th className="rm-th-center">Notion</th>
+                  <th>목표 (착수)</th>
+                  <th>완료 (간트)</th>
+                  <th>담당 · 공수</th>
+                  <th className="rm-th-center">점수</th>
+                  <th className="rm-th-center">상태</th>
+                  <th className="rm-th-center">관리</th>
                 </tr>
               </thead>
               <tbody>
@@ -1124,8 +1318,36 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   return (
                     <tr key={item.id}>
                       <td className="rm-td-center">
-                        <span className="roadmap-no-pill">{item.itemNo}</span>
+                        <span
+                          className={`roadmap-no-pill ${
+                            item.isRequired ? 'is-required-no' : ''
+                          }`}
+                        >
+                          {item.itemNo}
+                        </span>
                       </td>
+
+                      <td>
+                        <div className="roadmap-list-title-wrap">
+                          <div className="roadmap-list-title-row">
+                            {item.isRequired && (
+                              <span className="roadmap-badge is-required">필수</span>
+                            )}
+                            <button
+                              type="button"
+                              className="roadmap-title-link-btn"
+                              onClick={() => handleOpenEditModal(item)}
+                            >
+                              {item.title}
+                            </button>
+                          </div>
+                          {item.memo && (
+                            <div className="roadmap-list-memo">메모: {item.memo}</div>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="rm-td-nowrap">{item.origin || '-'}</td>
 
                       <td className="rm-td-center">
                         {item.notionUrl ? (
@@ -1139,59 +1361,17 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                             <span>{item.notionId || '열기'}</span>
                           </a>
                         ) : (
-                          <span className="roadmap-notion-chip is-empty">미연결</span>
+                          <span className="roadmap-sub-muted">-</span>
                         )}
                       </td>
 
-                      <td>
-                        <div className="roadmap-list-title-wrap">
-                          <div className="roadmap-list-title-row">
-                            <span
-                              className={`roadmap-cat-chip ${
-                                item.category === '프로젝트' ? 'is-project' : 'is-ops'
-                              }`}
-                            >
-                              {item.category}
-                            </span>
-                            {item.isRequired && (
-                              <span className="roadmap-badge is-required">필수</span>
-                            )}
-                            <button
-                              type="button"
-                              className="roadmap-title-link-btn"
-                              onClick={() => handleOpenEditModal(item)}
-                            >
-                              {item.title}
-                            </button>
-                          </div>
-                          {item.note && (
-                            <div className="roadmap-list-note">{item.note}</div>
-                          )}
-                          <div className="roadmap-list-purpose">
-                            {item.purpose}
-                            {item.expectedEffect ? ` · ${item.expectedEffect}` : ''}
-                            {item.relatedTask ? ` · [${item.relatedTask}]` : ''}
-                          </div>
-                          {item.memo && (
-                            <div className="roadmap-list-memo">협의 메모: {item.memo}</div>
-                          )}
-                        </div>
-                      </td>
-
-                      <td>
-                        <div className="roadmap-cell-stack">
-                          <strong>{item.origin || '-'}</strong>
-                          <span className="roadmap-sub-muted">{item.domain || '도메인 공통'}</span>
-                        </div>
-                      </td>
-
-                      <td>
+                      <td className="rm-td-nowrap">
                         <span className="roadmap-quarter-pill is-target">
                           {item.targetQuarter}
                         </span>
                       </td>
 
-                      <td>
+                      <td className="rm-td-nowrap">
                         <div className="roadmap-cell-stack">
                           <span
                             className={`roadmap-quarter-pill is-complete-${completion.tone}`}
@@ -1202,48 +1382,29 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                         </div>
                       </td>
 
-                      <td>
-                        <div className="roadmap-cell-stack">
-                          <div className="roadmap-score-head">
-                            <span className={`roadmap-prio-chip is-prio-${item.priority}`}>
-                              {item.priority}
-                            </span>
-                            <strong className="roadmap-score-num">{totalScore}점</strong>
-                          </div>
-                          <span className="roadmap-sub-muted">
-                            매{item.scoreSales}·편{item.scoreUx}·효{item.scoreEfficiency}·긴
-                            {item.scoreUrgency}
-                          </span>
+                      <td className="rm-td-nowrap">
+                        <div className="roadmap-owners-stack">
+                          {item.planOwner && (
+                            <div className="roadmap-owner-line">
+                              <span className="roadmap-role-dot is-plan" />
+                              <span>
+                                {item.planOwner} {formatWeeks(item.planWeeks)}
+                              </span>
+                            </div>
+                          )}
+                          {item.devOwner && (
+                            <div className="roadmap-owner-line">
+                              <span className="roadmap-role-dot is-dev" />
+                              <span>
+                                {item.devOwner} {formatWeeks(item.devWeeks)}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </td>
 
-                      <td>
-                        <div className="roadmap-effort-stack">
-                          <span>
-                            기획:{' '}
-                            <strong>
-                              {item.planOwner
-                                ? `${item.planOwner} ${formatWeeks(item.planWeeks)}`
-                                : '-'}
-                            </strong>
-                          </span>
-                          <span>
-                            개발:{' '}
-                            <strong>
-                              {item.devOwner
-                                ? `${item.devOwner} ${formatWeeks(item.devWeeks)}`
-                                : '-'}
-                            </strong>
-                          </span>
-                          <span>
-                            PM:{' '}
-                            <strong>
-                              {item.pmOwner
-                                ? `${item.pmOwner} ${formatWeeks(item.pmWeeks)}`
-                                : '-'}
-                            </strong>
-                          </span>
-                        </div>
+                      <td className="rm-td-center">
+                        <strong className="roadmap-score-num">{totalScore}점</strong>
                       </td>
 
                       <td className="rm-td-center">
@@ -1280,10 +1441,10 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
               </tbody>
               <tfoot>
                 <tr className="roadmap-table-footer-row">
-                  <td colSpan={7}>
+                  <td colSpan={6}>
                     합계 ({summaryStats.totalCount}건 · 필수 {summaryStats.requiredCount}건)
                   </td>
-                  <td colSpan={3}>
+                  <td colSpan={4}>
                     기획 {formatWeeks(summaryStats.totalPlanW)} · 개발{' '}
                     {formatWeeks(summaryStats.totalDevW)} · PM{' '}
                     {formatWeeks(summaryStats.totalPmW)}
@@ -1303,7 +1464,13 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <div key={item.id} className="roadmap-mobile-card">
                   <div className="roadmap-mobile-card-top">
                     <div className="roadmap-mobile-badges">
-                      <span className="roadmap-no-pill">{item.itemNo}</span>
+                      <span
+                        className={`roadmap-no-pill ${
+                          item.isRequired ? 'is-required-no' : ''
+                        }`}
+                      >
+                        {item.itemNo}
+                      </span>
                       {item.isRequired && (
                         <span className="roadmap-badge is-required">필수</span>
                       )}
@@ -1322,9 +1489,12 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   </div>
 
                   <div className="roadmap-mobile-title">{item.title}</div>
-                  {item.note && <div className="roadmap-list-note">{item.note}</div>}
 
                   <div className="roadmap-mobile-meta-grid">
+                    <div>
+                      <span className="roadmap-sub-muted">발의처: </span>
+                      <strong>{item.origin || '-'}</strong>
+                    </div>
                     <div>
                       <span className="roadmap-sub-muted">목표(착수): </span>
                       <strong>{item.targetQuarter}</strong>
@@ -1335,26 +1505,24 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                         {completion.quarterLabel} · {completion.weekLabel}
                       </strong>
                     </div>
-                    <div>
-                      <span className="roadmap-sub-muted">기획: </span>
-                      <strong>
-                        {item.planOwner
-                          ? `${item.planOwner} ${formatWeeks(item.planWeeks)} (${formatWeekRange(
-                              item.planWeekIndices
-                            )})`
-                          : '-'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="roadmap-sub-muted">개발: </span>
-                      <strong>
-                        {item.devOwner
-                          ? `${item.devOwner} ${formatWeeks(item.devWeeks)} (${formatWeekRange(
-                              item.devWeekIndices
-                            )})`
-                          : '-'}
-                      </strong>
-                    </div>
+                    {item.planOwner && (
+                      <div>
+                        <span className="roadmap-sub-muted">기획: </span>
+                        <strong>
+                          {item.planOwner} {formatWeeks(item.planWeeks)} (
+                          {formatWeekRange(item.planWeekIndices)})
+                        </strong>
+                      </div>
+                    )}
+                    {item.devOwner && (
+                      <div>
+                        <span className="roadmap-sub-muted">개발: </span>
+                        <strong>
+                          {item.devOwner} {formatWeeks(item.devWeeks)} (
+                          {formatWeekRange(item.devWeekIndices)})
+                        </strong>
+                      </div>
+                    )}
                   </div>
 
                   {item.notionUrl && (
@@ -1375,7 +1543,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
         </div>
       )}
 
-      {/* 하단 담당자별 월간 부하 요약 테이블 (1~12월) */}
+      {/* 하단 담당자별 월간 투입 현황 테이블 (정렬 보정 완료) */}
       {!isLoading && ownerMonthlyLoads.length > 0 && (
         <div className="card roadmap-load-card">
           <div className="roadmap-load-header">
@@ -1389,14 +1557,21 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
           <div className="roadmap-load-scroll">
             <table className="roadmap-load-table">
+              <colgroup>
+                <col className="rm-load-col-owner" />
+                <col className="rm-load-col-total" />
+                {ROADMAP_MONTHS.map((m) => (
+                  <col key={m.shortName} className="rm-load-col-month" />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
                   <th className="rm-load-th-owner">담당자</th>
                   <th className="rm-load-th-total">배정 / 예상 / 간트</th>
                   {ROADMAP_MONTHS.map((m) => (
                     <th key={m.shortName} className="rm-load-th-month">
-                      {m.krLabel}
-                      <span className="rm-load-th-cap">({m.weekCount}W)</span>
+                      <span className="rm-load-month-title">{m.krLabel}</span>
+                      <span className="rm-load-month-cap">{m.weekCount}W</span>
                     </th>
                   ))}
                 </tr>
@@ -1405,21 +1580,25 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 {ownerMonthlyLoads.map((row) => (
                   <tr key={`${row.roleType}-${row.owner}`}>
                     <td className="rm-load-td-owner">
-                      <span
-                        className={`roadmap-role-badge ${
-                          row.roleType === '기획' ? 'is-plan' : 'is-dev'
-                        }`}
-                      >
-                        {row.roleType}
-                      </span>
-                      <strong>{row.owner}</strong>
+                      <div className="rm-load-owner-inner">
+                        <span
+                          className={`roadmap-role-badge ${
+                            row.roleType === '기획' ? 'is-plan' : 'is-dev'
+                          }`}
+                        >
+                          {row.roleType}
+                        </span>
+                        <strong>{row.owner}</strong>
+                      </div>
                     </td>
                     <td className="rm-load-td-total">
-                      <span>{row.taskCount}건</span>
-                      <span className="roadmap-sub-muted">
-                        예상 {formatWeeks(row.totalEstimatedWeeks)} / 간트{' '}
-                        {formatWeeks(row.totalGanttWeeks)}
-                      </span>
+                      <div className="rm-load-total-inner">
+                        <strong>{row.taskCount}건</strong>
+                        <span className="roadmap-sub-muted">
+                          예상 {formatWeeks(row.totalEstimatedWeeks)} · 간트{' '}
+                          {formatWeeks(row.totalGanttWeeks)}
+                        </span>
+                      </div>
                     </td>
                     {row.monthly.map((m) => {
                       const tone =

@@ -38,6 +38,8 @@ import {
   KeyRound,
   Lock,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from 'lucide-react';
 
@@ -178,7 +180,23 @@ export function App() {
     pollId: string;
   }>(() => parsePublicVoteFromHash());
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('ds_portal_sidebar_collapsed_v1') === '1';
+  });
   const pendingDeepHashRef = useRef<string | null>(null);
+
+  const handleToggleDesktopSidebar = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('ds_portal_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const isViewer = currentUser.role === 'viewer';
 
@@ -421,7 +439,7 @@ export function App() {
 
   // 2. 인증 완료 시 메인 포털 대시보드 표시
   return (
-    <div className="app-container">
+    <div className={`app-container ${isSidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
       {/* 모바일 드로어 오픈 시 배경 딤드 오버레이 */}
       {isMobileMenuOpen && (
         <div
@@ -620,6 +638,15 @@ export function App() {
           </div>
 
           <div className="topbar-left">
+            <button
+              type="button"
+              onClick={handleToggleDesktopSidebar}
+              className="desktop-sidebar-toggle-btn"
+              aria-label={isSidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+              title={isSidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            >
+              {isSidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
             <h1 className="page-title">{NAV_LABELS[activeTab]}</h1>
             {isViewer && activeTab !== 'roadmap' && (
               <div className="viewer-mode-alert">

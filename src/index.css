@@ -15548,41 +15548,126 @@ button.kpi-peer-task-chip.is-link:hover {
   font-weight: 500;
 }
 
-/* [뷰 1] 52주 간트 타임라인 카드 */
+/* 데스크톱 사이드바 접기/펼치기 토글 */
+.desktop-sidebar-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border-light);
+  background: #f8fafc;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s var(--ease-smooth);
+}
+
+.desktop-sidebar-toggle-btn:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: var(--primary-600);
+}
+
+@media (min-width: 1024px) {
+  .app-sidebar {
+    transition: width 0.22s var(--ease-smooth), opacity 0.18s var(--ease-smooth);
+  }
+
+  .app-container.is-sidebar-collapsed .app-sidebar {
+    width: 0;
+    min-width: 0;
+    border-right: none;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .desktop-sidebar-toggle-btn {
+    display: none;
+  }
+}
+
+/* [뷰 1] 52주 간트 타임라인 카드 (한눈에 / 주차 상세 스와이프 / 전체 확대보기) */
 .roadmap-gantt-card {
   padding: 0;
   overflow: hidden;
+}
+
+.roadmap-gantt-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+}
+
+.roadmap-gantt-card.is-fullscreen .roadmap-gantt-scroll {
+  flex: 1;
+  overflow: auto;
 }
 
 .roadmap-gantt-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-light);
   background: #f8fafc;
+  flex-shrink: 0;
+}
+
+.roadmap-gantt-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.roadmap-gantt-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roadmap-fullscreen-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+  padding-right: 12px;
+  border-right: 1px solid #cbd5e1;
 }
 
 .roadmap-legend-list {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
 .roadmap-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 14px;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
 .roadmap-legend-swatch {
-  width: 18px;
+  width: 16px;
   height: 10px;
   border-radius: 3px;
   display: inline-block;
@@ -15596,10 +15681,6 @@ button.kpi-peer-task-chip.is-link:hover {
   background: #10b981;
 }
 
-.roadmap-legend-swatch.is-both {
-  background: #6366f1;
-}
-
 .roadmap-legend-swatch.is-wait {
   height: 0;
   border-top: 2px dashed #94a3b8;
@@ -15610,11 +15691,75 @@ button.kpi-peer-task-chip.is-link:hover {
   background: #f59e0b;
 }
 
-.roadmap-brush-controls {
-  display: flex;
+.roadmap-required-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #ef4444;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* 배율(한눈에/주차상세) 및 분기 스와이프 퀵 이동 */
+.roadmap-zoom-group {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  background: #e2e8f0;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  gap: 3px;
+}
+
+.roadmap-zoom-btn {
+  padding: 6px 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s var(--ease-smooth);
+  white-space: nowrap;
+}
+
+.roadmap-zoom-btn.is-active {
+  background: #ffffff;
+  color: var(--primary-700);
+  box-shadow: var(--shadow-sm);
+}
+
+.roadmap-swipe-nav {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--radius-md);
+  padding: 2px;
+  gap: 2px;
+}
+
+.roadmap-swipe-arrow-btn,
+.roadmap-quarter-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s var(--ease-smooth);
+}
+
+.roadmap-swipe-arrow-btn:hover,
+.roadmap-quarter-jump-btn:hover {
+  background: #eff6ff;
+  color: var(--primary-700);
 }
 
 .roadmap-brush-group {
@@ -15627,7 +15772,7 @@ button.kpi-peer-task-chip.is-link:hover {
 }
 
 .roadmap-brush-btn {
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -15636,6 +15781,7 @@ button.kpi-peer-task-chip.is-link:hover {
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s var(--ease-smooth);
+  white-space: nowrap;
 }
 
 .roadmap-brush-btn.is-active {
@@ -15657,21 +15803,75 @@ button.kpi-peer-task-chip.is-link:hover {
 .roadmap-pending-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.roadmap-compact-btn,
+.roadmap-fullscreen-btn {
+  padding: 6px 12px;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .roadmap-gantt-scroll {
   width: 100%;
   overflow-x: auto;
   overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+.roadmap-gantt-scroll.is-pannable {
+  cursor: grab;
+}
+
+.roadmap-gantt-scroll.is-panning {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .roadmap-gantt-table {
   border-collapse: separate;
   border-spacing: 0;
+  font-size: 14px;
+}
+
+.roadmap-gantt-table.is-zoom-fit {
+  width: 100%;
+  min-width: 960px;
+  table-layout: fixed;
+}
+
+.roadmap-gantt-table.is-zoom-detail {
   width: max-content;
   min-width: 100%;
-  font-size: 14px;
+  table-layout: fixed;
+}
+
+.rm-gantt-col-no {
+  width: 44px;
+}
+
+.rm-gantt-col-title {
+  width: 246px;
+}
+
+.rm-gantt-col-owners {
+  width: 112px;
+}
+
+.roadmap-gantt-table.is-zoom-fit .rm-gantt-col-week {
+  width: auto;
+}
+
+.roadmap-gantt-table.is-zoom-detail .rm-gantt-col-week {
+  width: 38px;
+}
+
+.roadmap-gantt-card.is-fullscreen .roadmap-gantt-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
 }
 
 .roadmap-gantt-table thead th {
@@ -15681,7 +15881,7 @@ button.kpi-peer-task-chip.is-link:hover {
   font-weight: 700;
   border-bottom: 1px solid #cbd5e1;
   border-right: 1px solid #e2e8f0;
-  padding: 8px 6px;
+  padding: 8px 4px;
   text-align: center;
   white-space: nowrap;
 }
@@ -15706,6 +15906,10 @@ button.kpi-peer-task-chip.is-link:hover {
   color: #6b21a8;
 }
 
+.roadmap-month-th.is-month-start {
+  border-left: 2px solid #cbd5e1;
+}
+
 .roadmap-week-th {
   min-width: 38px;
   width: 38px;
@@ -15726,10 +15930,9 @@ button.kpi-peer-task-chip.is-link:hover {
   background: rgba(254, 226, 226, 0.35);
 }
 
-/* 좌측 Sticky 고정 컬럼 */
+/* 좌측 슬림 Sticky 고정 3컬럼 (총 402px) */
 .roadmap-col-sticky-no,
 .roadmap-col-sticky-title,
-.roadmap-col-sticky-schedule,
 .roadmap-col-sticky-owners {
   position: sticky;
   background: #ffffff;
@@ -15741,42 +15944,33 @@ button.kpi-peer-task-chip.is-link:hover {
 
 .roadmap-gantt-table thead .roadmap-col-sticky-no,
 .roadmap-gantt-table thead .roadmap-col-sticky-title,
-.roadmap-gantt-table thead .roadmap-col-sticky-schedule,
 .roadmap-gantt-table thead .roadmap-col-sticky-owners {
   background: #f1f5f9;
-  z-index: 6;
+  z-index: 7;
 }
 
 .roadmap-col-sticky-no {
   left: 0;
-  width: 52px;
-  min-width: 52px;
+  width: 44px;
+  min-width: 44px;
   text-align: center;
-  padding: 10px 6px;
+  padding: 6px 4px;
 }
 
 .roadmap-col-sticky-title {
-  left: 52px;
-  width: 320px;
-  min-width: 320px;
-  max-width: 320px;
-  padding: 10px 12px;
-  text-align: left;
-}
-
-.roadmap-col-sticky-schedule {
-  left: 372px;
-  width: 196px;
-  min-width: 196px;
-  padding: 10px 10px;
+  left: 44px;
+  width: 246px;
+  min-width: 246px;
+  max-width: 246px;
+  padding: 6px 10px;
   text-align: left;
 }
 
 .roadmap-col-sticky-owners {
-  left: 568px;
-  width: 156px;
-  min-width: 156px;
-  padding: 10px 10px;
+  left: 290px;
+  width: 112px;
+  min-width: 112px;
+  padding: 6px 8px;
   text-align: left;
   box-shadow: 3px 0 6px -3px rgba(15, 23, 42, 0.14);
 }
@@ -15787,7 +15981,6 @@ button.kpi-peer-task-chip.is-link:hover {
 
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-no,
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-title,
-.roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-schedule,
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-owners {
   background-color: #fffbeb;
 }
@@ -15796,9 +15989,9 @@ button.kpi-peer-task-chip.is-link:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
   border-radius: 7px;
   background: #f1f5f9;
   color: #334155;
@@ -15806,10 +15999,17 @@ button.kpi-peer-task-chip.is-link:hover {
   font-weight: 700;
 }
 
-.roadmap-title-cell {
+.roadmap-no-pill.is-required-no {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.roadmap-slim-title-row {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .roadmap-title-link-btn {
@@ -15817,11 +16017,21 @@ button.kpi-peer-task-chip.is-link:hover {
   border: none;
   padding: 0;
   text-align: left;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-main);
   cursor: pointer;
   line-height: 1.35;
+}
+
+.roadmap-title-link-btn.is-slim {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .roadmap-title-link-btn:hover {
@@ -15829,11 +16039,22 @@ button.kpi-peer-task-chip.is-link:hover {
   text-decoration: underline;
 }
 
-.roadmap-title-meta {
-  display: flex;
+.roadmap-notion-icon-link {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  flex-shrink: 0;
+  transition: all 0.14s var(--ease-smooth);
+}
+
+.roadmap-notion-icon-link:hover {
+  background: #0f172a;
+  color: #ffffff;
 }
 
 .roadmap-badge {
@@ -15854,12 +16075,6 @@ button.kpi-peer-task-chip.is-link:hover {
 .roadmap-badge.is-score {
   background: #f1f5f9;
   color: #334155;
-}
-
-.roadmap-meta-text {
-  font-size: 14px;
-  color: var(--text-muted);
-  font-weight: 500;
 }
 
 .roadmap-notion-chip {
@@ -15883,101 +16098,44 @@ button.kpi-peer-task-chip.is-link:hover {
   background: #334155;
 }
 
-.roadmap-notion-chip.is-empty {
-  background: #f1f5f9;
-  color: #64748b;
-}
-
-/* 목표(착수) vs 완료(간트) 이중 표기 */
-.roadmap-schedule-dual {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.roadmap-sched-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.roadmap-sched-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.roadmap-sched-tag.is-target {
-  background: #e2e8f0;
-  color: #334155;
-}
-
-.roadmap-sched-tag.is-complete-same {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.roadmap-sched-tag.is-complete-later {
-  background: #dbeafe;
-  color: #1d4ed8;
-}
-
-.roadmap-sched-tag.is-complete-carryover {
-  background: #fef3c7;
-  color: #b45309;
-}
-
-.roadmap-sched-tag.is-complete-unscheduled {
-  background: #f1f5f9;
-  color: #64748b;
-}
-
-.roadmap-sched-val {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.roadmap-sched-val.is-complete-carryover,
 strong.is-complete-carryover {
   color: #b45309;
 }
 
-.roadmap-sched-val.is-complete-later,
 strong.is-complete-later {
   color: #1d4ed8;
 }
 
-.roadmap-sched-val.is-complete-same,
 strong.is-complete-same {
   color: #047857;
 }
 
-/* 담당자 스택 */
+/* 담당자 스택 (컴팩트) */
 .roadmap-owners-stack {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
   white-space: nowrap;
 }
 
 .roadmap-owner-line {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 14px;
   font-weight: 600;
   color: #334155;
+  line-height: 1.3;
+}
+
+.roadmap-owner-line.is-muted {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .roadmap-role-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 9999px;
   flex-shrink: 0;
 }
@@ -15990,14 +16148,18 @@ strong.is-complete-same {
   background: #10b981;
 }
 
-/* 간트 셀 및 바 */
+/* 간트 셀 및 바 (슬림 행 높이) */
 .roadmap-week-td {
   position: relative;
-  height: 54px;
+  height: 46px;
   padding: 0;
   border-right: 1px solid #f1f5f9;
   border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
+}
+
+.roadmap-gantt-table.is-zoom-fit .roadmap-week-td {
+  border-right-color: #f8fafc;
 }
 
 .roadmap-week-td.is-clickable {
@@ -16011,7 +16173,7 @@ strong.is-complete-same {
 .roadmap-gantt-bar {
   display: block;
   width: 100%;
-  height: 24px;
+  height: 20px;
 }
 
 .roadmap-gantt-bar.is-plan {
@@ -16027,20 +16189,20 @@ strong.is-complete-same {
 }
 
 .roadmap-gantt-bar.is-bar-start {
-  border-top-left-radius: 6px;
-  border-bottom-left-radius: 6px;
-  margin-left: 2px;
-  width: calc(100% - 2px);
+  border-top-left-radius: 5px;
+  border-bottom-left-radius: 5px;
+  margin-left: 1px;
+  width: calc(100% - 1px);
 }
 
 .roadmap-gantt-bar.is-bar-end {
-  border-top-right-radius: 6px;
-  border-bottom-right-radius: 6px;
-  width: calc(100% - 2px);
+  border-top-right-radius: 5px;
+  border-bottom-right-radius: 5px;
+  width: calc(100% - 1px);
 }
 
 .roadmap-gantt-bar.is-bar-start.is-bar-end {
-  width: calc(100% - 4px);
+  width: calc(100% - 2px);
 }
 
 .roadmap-gantt-bar.is-carryover-edge {
@@ -16083,10 +16245,14 @@ strong.is-complete-same {
   white-space: nowrap;
 }
 
+.roadmap-list-table thead th.rm-th-center {
+  text-align: center;
+}
+
 .roadmap-list-table tbody td {
-  padding: 14px 12px;
+  padding: 12px 12px;
   border-bottom: 1px solid var(--border-light);
-  vertical-align: top;
+  vertical-align: middle;
   font-size: 14px;
 }
 
@@ -16099,11 +16265,15 @@ strong.is-complete-same {
   vertical-align: middle;
 }
 
+.rm-td-nowrap {
+  white-space: nowrap;
+}
+
 .roadmap-list-title-wrap {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  min-width: 260px;
+  gap: 4px;
+  min-width: 240px;
 }
 
 .roadmap-list-title-row {
@@ -16113,41 +16283,13 @@ strong.is-complete-same {
   flex-wrap: wrap;
 }
 
-.roadmap-cat-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.roadmap-cat-chip.is-project {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.roadmap-cat-chip.is-ops {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.roadmap-list-note {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.roadmap-list-purpose {
-  font-size: 14px;
-  color: var(--text-muted);
-}
-
 .roadmap-list-memo {
   font-size: 14px;
   color: #1d4ed8;
   background: #eff6ff;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 6px;
+  width: fit-content;
 }
 
 .roadmap-cell-stack {
@@ -16407,43 +16549,78 @@ strong.is-complete-same {
 
 .roadmap-load-table {
   width: 100%;
-  min-width: 960px;
+  min-width: 1060px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 14px;
 }
 
+.rm-load-col-owner {
+  width: 136px;
+}
+
+.rm-load-col-total {
+  width: 196px;
+}
+
+.rm-load-col-month {
+  width: auto;
+}
+
 .roadmap-load-table thead th {
   background: #f8fafc;
-  padding: 10px 8px;
+  padding: 10px 6px;
   border-bottom: 1px solid #cbd5e1;
   font-size: 14px;
   font-weight: 700;
   color: var(--text-secondary);
   text-align: center;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
-.rm-load-th-owner,
-.rm-load-th-total {
+.roadmap-load-table thead th.rm-load-th-owner,
+.roadmap-load-table thead th.rm-load-th-total {
   text-align: left;
+  padding-left: 12px;
 }
 
-.rm-load-th-cap {
+.rm-load-month-title {
+  display: block;
+  line-height: 1.25;
+}
+
+.rm-load-month-cap {
+  display: block;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-muted);
-  margin-left: 2px;
+  line-height: 1.2;
 }
 
 .roadmap-load-table tbody td {
-  padding: 10px 8px;
+  padding: 10px 6px;
   border-bottom: 1px solid var(--border-light);
   vertical-align: middle;
 }
 
-.rm-load-td-owner {
+.roadmap-load-table tbody td.rm-load-td-owner,
+.roadmap-load-table tbody td.rm-load-td-total {
+  text-align: left;
+  padding-left: 12px;
+}
+
+.rm-load-owner-inner {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
+}
+
+.rm-load-total-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   white-space: nowrap;
 }
 
@@ -16466,17 +16643,6 @@ strong.is-complete-same {
   color: #047857;
 }
 
-.rm-load-td-total {
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.rm-load-td-total .roadmap-sub-muted {
-  display: block;
-  font-weight: 500;
-}
-
 .rm-load-td-cell {
   text-align: center;
 }
@@ -16485,9 +16651,9 @@ strong.is-complete-same {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 58px;
-  padding: 5px 8px;
+  gap: 3px;
+  min-width: 54px;
+  padding: 5px 6px;
   border-radius: 7px;
   font-size: 14px;
   font-weight: 700;
@@ -16807,7 +16973,6 @@ strong.is-complete-same {
 @media (max-width: 900px) {
   .roadmap-col-sticky-no,
   .roadmap-col-sticky-title,
-  .roadmap-col-sticky-schedule,
   .roadmap-col-sticky-owners {
     position: static;
     box-shadow: none;
