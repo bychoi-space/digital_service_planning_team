@@ -930,8 +930,8 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   <span>28년 이월</span>
                 </span>
                 <span className="roadmap-legend-item">
-                  <span className="roadmap-required-dot" />
-                  <span>필수</span>
+                  <span className="roadmap-legend-swatch is-required-no" />
+                  <span>필수(No)</span>
                 </span>
               </div>
             </div>
@@ -1071,6 +1071,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
               <colgroup>
                 <col className="rm-gantt-col-no" />
                 <col className="rm-gantt-col-title" />
+                <col className="rm-gantt-col-notion" />
                 <col className="rm-gantt-col-owners" />
                 {ROADMAP_WEEKS.map((w) => (
                   <col key={w.index} className="rm-gantt-col-week" />
@@ -1089,6 +1090,12 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     className="roadmap-col-sticky-title"
                   >
                     과제명
+                  </th>
+                  <th
+                    rowSpan={ganttZoom === 'detail' ? 2 : 1}
+                    className="roadmap-col-sticky-notion"
+                  >
+                    Notion
                   </th>
                   <th
                     rowSpan={ganttZoom === 'detail' ? 2 : 1}
@@ -1148,37 +1155,34 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                       </td>
 
                       <td className="roadmap-col-sticky-title">
-                        <div className="roadmap-slim-title-row">
-                          {item.isRequired && (
-                            <span
-                              className="roadmap-required-dot"
-                              title="필수 과제 (Y)"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            className="roadmap-title-link-btn is-slim"
-                            onClick={() => handleOpenEditModal(item)}
-                            title={`${item.title} (${item.origin || '-'} · 착수 ${
-                              item.targetQuarter
-                            } / 완료 ${completion.quarterLabel} ${completion.weekLabel})`}
+                        <button
+                          type="button"
+                          className="roadmap-title-link-btn is-slim"
+                          onClick={() => handleOpenEditModal(item)}
+                          title={`${item.title} (${item.origin || '-'} · 착수 ${
+                            item.targetQuarter
+                          } / 완료 ${completion.quarterLabel} ${completion.weekLabel})`}
+                        >
+                          {item.title}
+                        </button>
+                      </td>
+
+                      <td className="roadmap-col-sticky-notion">
+                        {item.notionUrl ? (
+                          <a
+                            href={item.notionUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="roadmap-notion-icon-link"
+                            onClick={(e) => e.stopPropagation()}
+                            title={`Notion #${item.notionId || '열기'}`}
+                            aria-label={`${item.title} Notion 열기`}
                           >
-                            {item.title}
-                          </button>
-                          {item.notionUrl && (
-                            <a
-                              href={item.notionUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="roadmap-notion-icon-link"
-                              onClick={(e) => e.stopPropagation()}
-                              title={`Notion #${item.notionId || '열기'}`}
-                              aria-label={`${item.title} Notion 열기`}
-                            >
-                              <ExternalLink size={14} />
-                            </a>
-                          )}
-                        </div>
+                            <ExternalLink size={14} />
+                          </a>
+                        ) : (
+                          <span className="roadmap-notion-empty-dash">-</span>
+                        )}
                       </td>
 
                       <td className="roadmap-col-sticky-owners">

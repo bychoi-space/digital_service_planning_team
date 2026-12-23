@@ -15691,13 +15691,12 @@ button.kpi-peer-task-chip.is-link:hover {
   background: #f59e0b;
 }
 
-.roadmap-required-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: #ef4444;
-  display: inline-block;
-  flex-shrink: 0;
+.roadmap-legend-swatch.is-required-no {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: #fef2f2;
+  border: 1.5px solid #f87171;
 }
 
 /* 배율(한눈에/주차상세) 및 분기 스와이프 퀵 이동 */
@@ -15853,7 +15852,11 @@ button.kpi-peer-task-chip.is-link:hover {
 }
 
 .rm-gantt-col-title {
-  width: 246px;
+  width: 240px;
+}
+
+.rm-gantt-col-notion {
+  width: 58px;
 }
 
 .rm-gantt-col-owners {
@@ -15930,9 +15933,10 @@ button.kpi-peer-task-chip.is-link:hover {
   background: rgba(254, 226, 226, 0.35);
 }
 
-/* 좌측 슬림 Sticky 고정 3컬럼 (총 402px) */
+/* 좌측 슬림 Sticky 고정 4컬럼 (총 454px) */
 .roadmap-col-sticky-no,
 .roadmap-col-sticky-title,
+.roadmap-col-sticky-notion,
 .roadmap-col-sticky-owners {
   position: sticky;
   background: #ffffff;
@@ -15944,6 +15948,7 @@ button.kpi-peer-task-chip.is-link:hover {
 
 .roadmap-gantt-table thead .roadmap-col-sticky-no,
 .roadmap-gantt-table thead .roadmap-col-sticky-title,
+.roadmap-gantt-table thead .roadmap-col-sticky-notion,
 .roadmap-gantt-table thead .roadmap-col-sticky-owners {
   background: #f1f5f9;
   z-index: 7;
@@ -15959,15 +15964,24 @@ button.kpi-peer-task-chip.is-link:hover {
 
 .roadmap-col-sticky-title {
   left: 44px;
-  width: 246px;
-  min-width: 246px;
-  max-width: 246px;
+  width: 240px;
+  min-width: 240px;
+  max-width: 240px;
   padding: 6px 10px;
   text-align: left;
 }
 
+.roadmap-col-sticky-notion {
+  left: 284px;
+  width: 58px;
+  min-width: 58px;
+  max-width: 58px;
+  padding: 6px 4px;
+  text-align: center;
+}
+
 .roadmap-col-sticky-owners {
-  left: 290px;
+  left: 342px;
   width: 112px;
   min-width: 112px;
   padding: 6px 8px;
@@ -15981,6 +15995,7 @@ button.kpi-peer-task-chip.is-link:hover {
 
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-no,
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-title,
+.roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-notion,
 .roadmap-gantt-row.is-dirty-row .roadmap-col-sticky-owners {
   background-color: #fffbeb;
 }
@@ -16055,6 +16070,12 @@ button.kpi-peer-task-chip.is-link:hover {
 .roadmap-notion-icon-link:hover {
   background: #0f172a;
   color: #ffffff;
+}
+
+.roadmap-notion-empty-dash {
+  font-size: 14px;
+  color: #cbd5e1;
+  font-weight: 500;
 }
 
 .roadmap-badge {
@@ -16973,6 +16994,7 @@ strong.is-complete-same {
 @media (max-width: 900px) {
   .roadmap-col-sticky-no,
   .roadmap-col-sticky-title,
+  .roadmap-col-sticky-notion,
   .roadmap-col-sticky-owners {
     position: static;
     box-shadow: none;
