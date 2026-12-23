@@ -7,6 +7,7 @@ import {
 } from './constants/departments';
 import { LoginPage } from './components/auth/LoginPage';
 import { OverviewView } from './components/OverviewView';
+import { RoadmapView } from './components/RoadmapView';
 import { TasksView } from './components/TasksView';
 import { VacationsView } from './components/VacationsView';
 import { KpiView } from './components/KpiView';
@@ -19,6 +20,7 @@ import { AuditLogsView } from './components/AuditLogsView';
 import { PdfExportModal } from './components/pdf/PdfExportModal';
 import {
   Compass,
+  CalendarRange,
   CheckSquare,
   Calendar,
   Target,
@@ -41,6 +43,7 @@ import {
 
 type NavTab =
   | 'overview'
+  | 'roadmap'
   | 'tasks'
   | 'vacations'
   | 'kpi'
@@ -86,6 +89,7 @@ function parseAuthModeFromHash(hash: string = typeof window !== 'undefined' ? wi
 function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): NavTab {
   if (typeof window === 'undefined') return 'overview';
   const cleanHash = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase().trim();
+  if (cleanHash === 'roadmap' || cleanHash.startsWith('roadmap/')) return 'roadmap';
   if (cleanHash === 'tasks' || cleanHash.startsWith('tasks/')) return 'tasks';
   if (cleanHash === 'schedule' || cleanHash === 'vacations' || cleanHash.startsWith('schedule/')) return 'vacations';
   if (cleanHash === 'kpi' || cleanHash === 'kpis' || cleanHash.startsWith('kpi/')) return 'kpi';
@@ -127,6 +131,7 @@ function tabToHash(tab: NavTab): string {
 
 const NAV_LABELS: Record<NavTab, string> = {
   overview: '서비스기획팀 안내',
+  roadmap: '2027 연간 로드맵',
   tasks: '서비스기획 업무 관리',
   vacations: '팀 통합 일정',
   kpi: 'KPI 목표 및 평가',
@@ -139,6 +144,7 @@ const NAV_LABELS: Record<NavTab, string> = {
 
 const TAB_TITLES: Record<NavTab, string> = {
   overview: NAV_LABELS.overview,
+  roadmap: NAV_LABELS.roadmap,
   tasks: NAV_LABELS.tasks,
   vacations: NAV_LABELS.vacations,
   kpi: NAV_LABELS.kpi,
@@ -458,6 +464,18 @@ export function App() {
           </a>
 
           <a
+            href="#/roadmap"
+            className={`nav-item ${activeTab === 'roadmap' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo('roadmap');
+            }}
+          >
+            <CalendarRange size={18} />
+            <span>{NAV_LABELS.roadmap}</span>
+          </a>
+
+          <a
             href="#/tasks"
             className={`nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
             onClick={(e) => {
@@ -603,7 +621,7 @@ export function App() {
 
           <div className="topbar-left">
             <h1 className="page-title">{NAV_LABELS[activeTab]}</h1>
-            {isViewer && (
+            {isViewer && activeTab !== 'roadmap' && (
               <div className="viewer-mode-alert">
                 <Eye size={14} /> {resolveViewerModeBadgeText(currentUser)}
               </div>
@@ -644,6 +662,12 @@ export function App() {
         {/* 본문 화면 렌더링 */}
         <div className="content-body">
           {activeTab === 'overview' && <OverviewView />}
+          {activeTab === 'roadmap' && (
+            <RoadmapView
+              currentUser={currentUser}
+              onShowToast={showToast}
+            />
+          )}
           {activeTab === 'tasks' && (
             <TasksView
               currentUser={currentUser}

@@ -32,6 +32,7 @@ import {
 
 export type PdfNavTab =
   | 'overview'
+  | 'roadmap'
   | 'tasks'
   | 'vacations'
   | 'kpi'

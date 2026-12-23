@@ -243,7 +243,8 @@ export type AuditEntityType =
   | 'work_info'
   | 'onboarding'
   | 'policy'
-  | 'design_vote';
+  | 'design_vote'
+  | 'roadmap';
 
 // 8. 시선닷컴 정책서 (Sisun.com Front Policy) 타입
 export type PolicyDomain =
@@ -396,4 +397,43 @@ export interface DesignVoteResponse {
   comment: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// 10. 2027 연간 로드맵 (서비스기획 · 커머스정보팀 핵심 과제) 타입
+export type RoadmapCategory = '프로젝트' | '운영';
+export type RoadmapPriority = '상' | '중' | '하';
+export type RoadmapStatus = 'planned' | 'in_progress' | 'done' | 'on_hold';
+
+export interface RoadmapItem extends AuditBase {
+  itemNo: number;              // 과제 순번 (1, 2, 3...)
+  year: number;                // 대상 연도 (2027)
+  notionId: string;            // Notion 과제 번호 (예: '5490', 미등록 시 '')
+  notionUrl: string;           // Notion 페이지 URL
+  category: RoadmapCategory;   // '프로젝트' | '운영'
+  domain: string;              // 도메인 (예: '주문', '전시', '회원', '공통' 등)
+  title: string;               // 과제 내용
+  note: string;                // 참고사항
+  origin: string;              // 발의처
+  targetQuarter: string;       // 목표 분기 (착수 기준, 예: '27년 1Q', '26년 4Q')
+  priority: RoadmapPriority;   // 우선순위 ('상' | '중' | '하')
+  isRequired: boolean;         // 필수 여부 (Y)
+  purpose: string;             // 추진 목적
+  expectedEffect: string;      // 주요 기대효과
+  relatedTask: string;         // 연관과제
+  scoreSales: number;          // 매출 (가중치 *5, 최대 25)
+  scoreUx: number;             // 고객편의 (가중치 *3, 최대 15)
+  scoreEfficiency: number;     // 업무효율 (가중치 *3, 최대 15)
+  scoreCost: number;           // 비용절감 (가중치 *1, 최대 5)
+  scoreRisk: number;           // 리스크 대응 (가중치 *1, 최대 5)
+  scoreUrgency: number;        // 긴급 (가중치 *3, 최대 15)
+  planOwner: string;           // 서비스기획 담당자
+  planWeeks: number;           // 서비스기획 예상 공수 (W)
+  devOwner: string;            // 커머스정보 담당자
+  devWeeks: number;            // 커머스정보 예상 공수 (W)
+  pmOwner: string;             // 프로젝트 관리 담당자
+  pmWeeks: number;             // 프로젝트 관리 예상 공수 (W)
+  planWeekIndices: number[];   // 52주(0~51) 중 기획 일정 주차 인덱스
+  devWeekIndices: number[];    // 52주(0~51) 중 개발 일정 주차 인덱스
+  status: RoadmapStatus;       // 진행 상태 ('planned' | 'in_progress' | 'done' | 'on_hold')
+  memo: string;                // 부서 간 협의 메모
 }
