@@ -273,7 +273,7 @@ const ATOMIC_BLOCK_SELECTOR = [
   '.onb-item-row',
   '.ojt-hero-visual-card',
   '.ojt-part-card',
-  '.ojt-bridge-board',
+  '.ojt-bridge-split',
   '.ojt-pipeline-board',
   '.ojt-case-card',
   '.ojt-compare-card',

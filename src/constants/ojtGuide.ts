@@ -12,7 +12,7 @@ export interface OjtCorePillar {
   id: string;
   badge: string;
   title: string;
-  themeClass: 'ojt-theme-emerald' | 'ojt-theme-blue' | 'ojt-theme-purple';
+  themeClass: 'ojt-theme-blue' | 'ojt-theme-emerald' | 'ojt-theme-purple';
   oneLiner: string;
 }
 
@@ -36,9 +36,12 @@ export interface OjtCollabTrack {
   tabTitle: string;
   title: string;
   themeClass: 'ojt-track-emerald' | 'ojt-track-blue';
-  ownerChip: string;
-  focusChip: string;
-  exampleChip: string;
+  ownerLabel: string;
+  ownerValue: string;
+  focusLabel: string;
+  focusValue: string;
+  exampleLabel: string;
+  exampleValue: string;
   nodes: OjtPipelineNode[];
 }
 
@@ -55,7 +58,6 @@ export interface OjtCaseStudy {
   period: string;
   title: string;
   oneLiner: string;
-  tags: string[];
   takeaway: string;
   takeawayTone: 'warning' | 'info';
   links: OjtCaseLink[];
@@ -98,20 +100,20 @@ export const OJT_TEAM_PARTS: OjtTeamPart[] = [
   },
 ];
 
-// ojt-collab-bridge.jpg 3개 아일랜드(좌: 에메랄드, 중: 블루, 우: 바이올렛)와 1:1 매칭
+// 기존 서비스기획팀 안내(OverviewView)와 동일한 표준 컬러 체계 유지 (01 블루 · 02 에메랄드 · 03 퍼플)
 export const OJT_CORE_PILLARS: OjtCorePillar[] = [
   {
     id: 'pillar-ux',
     badge: '01',
     title: '시선닷컴 UI/UX 개편',
-    themeClass: 'ojt-theme-emerald',
+    themeClass: 'ojt-theme-blue',
     oneLiner: '화면설계(SB) → Figma 디자인 → 반응형 웹 퍼블리싱 총괄',
   },
   {
     id: 'pillar-admin',
     badge: '02',
     title: '어드민(BO) 운영 효율화',
-    themeClass: 'ojt-theme-blue',
+    themeClass: 'ojt-theme-emerald',
     oneLiner: '상품 · 기획전 · 배너 · 주문 백오피스 수기 공수 절감',
   },
   {
@@ -134,37 +136,43 @@ export const OJT_COLLAB_TRACKS: OjtCollabTrack[] = [
   {
     id: 'track_a',
     badge: 'TRACK A',
-    tabTitle: '프로모션 · 브랜드 제휴',
+    tabTitle: 'TRACK A · 프로모션 / 브랜드 제휴',
     title: '프로모션 · 브랜드 제휴 캠페인 실행',
     themeClass: 'ojt-track-emerald',
-    ownerChip: '기획안: 온라인마케팅팀',
-    focusChip: '핵심: 일정 합의 + 수정 일괄 취합',
-    exampleChip: '예시: 배스킨라빈스 · 어바웃펫',
+    ownerLabel: '초안 기획 주체',
+    ownerValue: '온라인마케팅팀 (기획안 · 카피 · 일정)',
+    focusLabel: '협업 핵심 포인트',
+    focusValue: '오픈 일정 사전 합의 + 수정 일괄 취합',
+    exampleLabel: '대표 참고 사례',
+    exampleValue: '배스킨라빈스 · 어바웃펫 제휴',
     nodes: [
       { step: '01', label: '기획안 등록', owner: '온라인마케팅', tool: 'Notion' },
       { step: '02', label: '하위작업 분할', owner: '기획·MD·WI·CX', tool: 'Sisun-Tasks' },
       { step: '03', label: '시안 제작', owner: '박수민 대리', tool: 'Figma' },
       { step: '04', label: '웹 퍼블리싱', owner: '김리아 대리', tool: 'PC · MO' },
-      { step: '05', label: '개발 · QA (선택)', owner: '커머스정보', tool: 'QAS 서버' },
+      { step: '05', label: '개발 · QA (선택)', owner: '커머스정보', tool: 'QAS' },
       { step: '06', label: '시선닷컴 오픈', owner: '운영 반영', tool: 'sisun.com' },
     ],
   },
   {
     id: 'track_b',
     badge: 'TRACK B',
-    tabTitle: '신규 기능 · 전시/어드민 개선',
+    tabTitle: 'TRACK B · 신규 기능 / 전시 · 어드민',
     title: '시선닷컴 신규 기능 · 전시/어드민 개선',
     themeClass: 'ojt-track-blue',
-    ownerChip: '설계: 서비스기획팀 (워크스페이스)',
-    focusChip: '핵심: FO+BO 통합 설계 · 상시 자산 구축',
-    exampleChip: '예시: 퀵 계좌이체 · 제휴 배너 슬롯',
+    ownerLabel: '설계 주체',
+    ownerValue: '서비스기획팀 (기획 워크스페이스 SB)',
+    focusLabel: '협업 핵심 포인트',
+    focusValue: 'FO · BO 통합 설계로 상시 운영 자산 구축',
+    exampleLabel: '대표 참고 사례',
+    exampleValue: '퀵 계좌이체 · 제휴 배너 슬롯',
     nodes: [
       { step: '01', label: '요구사항 접수', owner: '온라인마케팅', tool: 'Notion' },
       { step: '02', label: '화면설계(SB)', owner: '최범열 · 고범곤', tool: '워크스페이스' },
-      { step: '03', label: '기획서 컨펌', owner: '마케팅 · 기획', tool: 'FO · BO 확정' },
+      { step: '03', label: '기획서 컨펌', owner: '마케팅 · 기획', tool: 'FO · BO' },
       { step: '04', label: '디자인 · 퍼블', owner: '박수민 · 김리아', tool: 'Figma · 웹' },
-      { step: '05', label: '개발 · 합동 QA', owner: '커머스정보', tool: 'QAS 서버' },
-      { step: '06', label: '배포 · 자립 운영', owner: '어드민 활용', tool: 'FO · BO' },
+      { step: '05', label: '개발 · 합동 QA', owner: '커머스정보', tool: 'QAS' },
+      { step: '06', label: '배포 · 자립 운영', owner: '어드민 활용', tool: 'sisun.com' },
     ],
   },
 ];
@@ -176,8 +184,7 @@ export const OJT_CASE_STUDIES: OjtCaseStudy[] = [
     trackBadge: 'TRACK A · 제휴 + 팝업 개발',
     period: '26.12 오픈',
     title: '배스킨라빈스 브랜드 제휴 프로모션',
-    oneLiner: '제휴 안내 페이지 · 배너 제작 + 회원당 1개 난수 쿠폰 발급 팝업 개발',
-    tags: ['디자인·퍼블·개발·MD·WI·CX 연계', '난수 쿠폰 팝업 QAS 검증'],
+    oneLiner: '제휴 페이지 · 배너 제작 + 회원당 1개 난수 쿠폰 발급 팝업 · 다부서(MD·WI·CX) 연계',
     takeaway: '1차 완료 후 5회 수정 발생 → 제휴처·MD 의견 사전 취합 후 일괄 전달 필수',
     takeawayTone: 'warning',
     links: [
@@ -194,8 +201,7 @@ export const OJT_CASE_STUDIES: OjtCaseStudy[] = [
     trackBadge: 'TRACK A · 제휴 + 선택형 댓글',
     period: '26.11 오픈',
     title: '어바웃펫 브랜드 제휴 프로모션',
-    oneLiner: '제휴 페이지 · 당첨 문자 이미지 + 고양이/강아지 말머리 선택 댓글 개발',
-    tags: ['개발·퍼블 규격 협의', 'TC 합동 QA 후 세일즈파트 오픈 공유'],
+    oneLiner: '제휴 페이지 · 당첨 문자 이미지 + 고양이/강아지 말머리 선택 댓글 개발 · 합동 QA',
     takeaway: '신규 인터랙션(댓글·팝업 등) 포함 시 기획 초기에 개발·QA 리드타임 선확보',
     takeawayTone: 'info',
     links: [
@@ -212,8 +218,7 @@ export const OJT_CASE_STUDIES: OjtCaseStudy[] = [
     trackBadge: 'TRACK B · 신규 기능 기획서(SB)',
     period: '기획서 p_hbmjz',
     title: '신규 결제수단 추가 (퀵 계좌이체)',
-    oneLiner: '토스 퀵 계좌이체 도입을 위해 주문서(FO)와 어드민(BO) 전체 영향 범위 설계',
-    tags: ['주문서 순서·아이콘·명칭 정비', '어드민 주문·프로모션관리 동시 반영'],
+    oneLiner: '토스 퀵 계좌이체 도입 — 주문서(FO) 결제수단 재정렬·아이콘 통일 + 어드민(BO) 동시 설계',
     takeaway: '레퍼런스만 전달해도 서비스기획팀이 FO+BO 통합 기획서로 개발 누락 방지',
     takeawayTone: 'info',
     links: [
@@ -235,8 +240,7 @@ export const OJT_CASE_STUDIES: OjtCaseStudy[] = [
     trackBadge: 'TRACK B · 전시 슬롯 · 어드민화',
     period: '기획서 p_yy517',
     title: '[전시] 제휴프로모션 배너 슬롯 개발',
-    oneLiner: '4개 구매여정 지면(PDP·위시·장바구니·주문서) 구좌 규정 + 어드민 직접 관리 구축',
-    tags: ['셋업상품 PDP 예외 정의', '전시 > 프로모션배너관리 어드민화'],
+    oneLiner: '4개 구매여정 지면(PDP·위시·장바구니·주문서) 규정·셋업 예외 + 어드민 직접 관리 구축',
     takeaway: '삼성카드 때 구축한 슬롯을 12월 배스킨라빈스 캠페인에서도 별도 개발 없이 재사용',
     takeawayTone: 'info',
     links: [
