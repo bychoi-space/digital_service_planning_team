@@ -271,14 +271,13 @@ const ATOMIC_BLOCK_SELECTOR = [
   '.kpi-peer-card',
   '.winfo-table tbody tr',
   '.onb-item-row',
+  '.ojt-hero-visual-card',
   '.ojt-part-card',
-  '.ojt-pillar-card',
-  '.ojt-process-card',
-  '.ojt-shortcut-card',
-  '.ojt-hub-card',
-  '.ojt-track-card',
+  '.ojt-bridge-board',
+  '.ojt-pipeline-board',
   '.ojt-case-card',
-  '.ojt-check-card',
+  '.ojt-compare-card',
+  '.ojt-golden-card',
   '.policy-item-header',
   '.policy-rules-table tbody tr',
   '.audit-table tbody tr',
@@ -355,6 +354,23 @@ function warmCharacterSpriteCache(): Promise<void> {
     'designer-work-1.png',
     'publisher-code-1.png',
   ];
+  return Promise.all(
+    files.map(
+      (file) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = `${prefix}${file}`;
+        })
+    )
+  ).then(() => undefined);
+}
+
+function warmOjtImageCache(): Promise<void> {
+  const baseUrl = import.meta.env.BASE_URL || './';
+  const prefix = `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}images/ojt/`;
+  const files = ['ojt-hero-banner.jpg', 'ojt-collab-bridge.jpg'];
   return Promise.all(
     files.map(
       (file) =>
@@ -645,6 +661,9 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
 
       if (plannedJobs.some((j) => j.menuKey === 'overview')) {
         await warmCharacterSpriteCache();
+      }
+      if (plannedJobs.some((j) => j.menuKey === 'ojt')) {
+        await warmOjtImageCache();
       }
 
       const pageWidthMm = orientation === 'portrait' ? 210 : 297;
