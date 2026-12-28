@@ -17090,3 +17090,1110 @@ strong.is-complete-same {
     justify-content: center;
   }
 }
+
+
+/* ============================================================================
+   유관부서 협업 OJT 뷰 (OjtGuideView) 전용 스타일시트
+   - 전 텍스트 최소 폰트 14px 이상 유지 / 인라인 스타일 0% / 반응형 그리드 적용
+   ============================================================================ */
+
+.ojt-container {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding-bottom: 36px;
+}
+
+.ojt-container.is-pdf-export {
+  gap: 24px;
+  padding-bottom: 12px;
+}
+
+/* 1. OJT 히어로 배너 */
+.ojt-hero {
+  background: linear-gradient(135deg, #090d16 0%, #0f1f3d 42%, #1e3a8a 100%);
+  border-radius: var(--radius-xl);
+  padding: 28px 32px;
+  color: #ffffff;
+  box-shadow: var(--shadow-xl);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ojt-hero-glow {
+  position: absolute;
+  top: -70px;
+  right: -60px;
+  width: 280px;
+  height: 280px;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.35) 0%, rgba(37, 99, 235, 0) 70%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.ojt-hero-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.ojt-hero-main {
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.ojt-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: rgba(59, 130, 246, 0.22);
+  border: 1px solid rgba(147, 197, 253, 0.38);
+  color: #bfdbfe;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.ojt-hero-title {
+  font-size: clamp(20px, 1.8vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  line-height: 1.35;
+  margin-bottom: 8px;
+  word-break: keep-all;
+}
+
+.ojt-hero-desc {
+  font-size: 15px;
+  color: #cbd5e1;
+  line-height: 1.6;
+  max-width: 760px;
+  word-break: keep-all;
+}
+
+.ojt-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ojt-hero-meta-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.ojt-hero-meta-label {
+  color: #94a3b8;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ojt-hero-meta-value {
+  color: #f8fafc;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* 2. 챕터 이동 바 */
+.ojt-anchor-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ojt-anchor-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  color: var(--text-main);
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.15s var(--ease-smooth);
+  text-align: left;
+}
+
+.ojt-anchor-btn:hover {
+  border-color: var(--primary-500);
+  background: var(--primary-50);
+  color: var(--primary-700);
+  transform: translateY(-1px);
+}
+
+.ojt-anchor-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* 3. 파트 구분 배너 및 섹션 그룹 */
+.ojt-section-group {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  scroll-margin-top: 84px;
+}
+
+.ojt-block {
+  display: flex;
+  flex-direction: column;
+  scroll-margin-top: 84px;
+}
+
+.ojt-part-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+  border: 1px solid #bfdbfe;
+  border-left: 5px solid #2563eb;
+}
+
+.ojt-part-banner.is-collab {
+  background: linear-gradient(90deg, #ecfdf5 0%, #f8fafc 100%);
+  border-color: #a7f3d0;
+  border-left-color: #059669;
+}
+
+.ojt-part-banner-num {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  flex-shrink: 0;
+}
+
+.ojt-part-banner.is-collab .ojt-part-banner-num {
+  background: #059669;
+}
+
+.ojt-part-banner-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.3px;
+}
+
+/* 4. 팀 구성 및 파트별 역할 카드 */
+.ojt-parts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ojt-part-card {
+  --ojt-accent: #2563eb;
+  --ojt-accent-bg: #eff6ff;
+  --ojt-accent-border: #bfdbfe;
+  padding: 20px 22px;
+  border-top: 4px solid var(--ojt-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ojt-theme-blue {
+  --ojt-accent: #2563eb;
+  --ojt-accent-bg: #eff6ff;
+  --ojt-accent-border: #bfdbfe;
+}
+
+.ojt-theme-emerald {
+  --ojt-accent: #059669;
+  --ojt-accent-bg: #ecfdf5;
+  --ojt-accent-border: #a7f3d0;
+}
+
+.ojt-theme-purple {
+  --ojt-accent: #7c3aed;
+  --ojt-accent-bg: #f5f3ff;
+  --ojt-accent-border: #ddd6fe;
+}
+
+.ojt-part-card-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ojt-part-icon-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--ojt-accent-bg);
+  border: 1px solid var(--ojt-accent-border);
+  color: var(--ojt-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ojt-part-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ojt-part-name {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.ojt-part-members {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ojt-part-tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ojt-accent-bg);
+  border: 1px solid var(--ojt-accent-border);
+  font-size: 14px;
+}
+
+.ojt-part-tool-label {
+  color: var(--text-secondary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ojt-part-tool-chip {
+  color: var(--ojt-accent);
+  font-weight: 800;
+}
+
+.ojt-part-tool-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ojt-accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ojt-part-tool-link:hover {
+  text-decoration: underline;
+}
+
+.ojt-bullet-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.ojt-bullet-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-bullet-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ojt-accent, #2563eb);
+}
+
+/* 5. 3대 핵심 업무 범위 카드 */
+.ojt-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ojt-pillar-card {
+  --ojt-accent: #2563eb;
+  --ojt-accent-bg: #eff6ff;
+  --ojt-accent-border: #bfdbfe;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--border-light);
+}
+
+.ojt-pillar-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ojt-pillar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: var(--ojt-accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ojt-pillar-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.ojt-pillar-summary {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-pillar-list {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+  flex: 1;
+}
+
+.ojt-pillar-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--ojt-accent-bg);
+  border: 1px solid var(--ojt-accent-border);
+  font-size: 14px;
+}
+
+.ojt-pillar-goal-label {
+  color: var(--ojt-accent);
+  font-weight: 800;
+}
+
+.ojt-pillar-goal-text {
+  color: var(--text-main);
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+/* 6. 5단계 표준 프로세스 플로우 */
+.ojt-process-flow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ojt-process-step-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ojt-process-card {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ojt-process-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ojt-process-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.ojt-process-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: keep-all;
+  flex: 1;
+}
+
+.ojt-process-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-light);
+  font-size: 14px;
+}
+
+.ojt-process-meta-label {
+  color: var(--primary-600);
+  font-weight: 700;
+}
+
+.ojt-process-meta-val {
+  color: #334155;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.ojt-process-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+/* 7. 업무포털 유관부서 바로가기 카드 */
+.ojt-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ojt-shortcut-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ojt-shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ojt-shortcut-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ojt-shortcut-icon {
+  color: var(--primary-600);
+  display: inline-flex;
+  align-items: center;
+}
+
+.ojt-shortcut-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.ojt-shortcut-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ojt-shortcut-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  word-break: keep-all;
+  flex: 1;
+}
+
+.ojt-shortcut-btn {
+  align-self: flex-start;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+
+/* 8. 협업 허브 및 주요 채널 */
+.ojt-hubs-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ojt-hub-card {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ojt-hub-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ojt-hub-name {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.ojt-hub-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ojt-hub-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  word-break: keep-all;
+  flex: 1;
+}
+
+.ojt-inline-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--primary-600);
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.ojt-inline-ext-link:hover {
+  text-decoration: underline;
+}
+
+/* 9. 협업 요청 유형별 2대 트랙 비교 */
+.ojt-tracks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ojt-track-card {
+  --track-accent: #2563eb;
+  --track-soft: #eff6ff;
+  --track-border: #bfdbfe;
+  padding: 22px 24px;
+  border-top: 4px solid var(--track-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ojt-track-emerald {
+  --track-accent: #059669;
+  --track-soft: #ecfdf5;
+  --track-border: #a7f3d0;
+}
+
+.ojt-track-blue {
+  --track-accent: #2563eb;
+  --track-soft: #eff6ff;
+  --track-border: #bfdbfe;
+}
+
+.ojt-track-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ojt-track-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--track-accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ojt-track-title {
+  font-size: 17.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  word-break: keep-all;
+}
+
+.ojt-track-subtitle {
+  font-size: 14.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.ojt-track-meta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+}
+
+.ojt-track-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.ojt-track-meta-label {
+  min-width: 72px;
+  color: var(--track-accent);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ojt-track-meta-val {
+  color: #1e293b;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.ojt-track-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ojt-track-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--track-border);
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ojt-track-step-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--track-soft);
+  color: var(--track-accent);
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ojt-track-step-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.ojt-track-focus {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--track-soft);
+  border: 1px solid var(--track-border);
+  font-size: 14px;
+  color: #1e293b;
+  line-height: 1.55;
+  word-break: keep-all;
+  margin-top: auto;
+}
+
+.ojt-track-focus strong {
+  color: var(--track-accent);
+}
+
+/* 10. 실제 협업 참고 과제 4선 */
+.ojt-cases-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ojt-case-card {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: 1px solid var(--border-light);
+}
+
+.ojt-case-card.is-track-a {
+  border-left: 4px solid #059669;
+}
+
+.ojt-case-card.is-track-b {
+  border-left: 4px solid #2563eb;
+}
+
+.ojt-case-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ojt-case-badges {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ojt-case-track-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ojt-case-card.is-track-a .ojt-case-track-pill {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.ojt-case-card.is-track-b .ojt-case-track-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.ojt-case-period {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ojt-case-title {
+  font-size: 17.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.ojt-case-summary {
+  font-size: 14.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-case-flow {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ojt-case-flow-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.ojt-case-flow-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ojt-case-flow-list li {
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-case-callout {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.ojt-case-callout.is-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+
+.ojt-case-callout.is-info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.ojt-case-callout-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+}
+
+.ojt-case-callout.is-warning .ojt-case-callout-head {
+  color: #b45309;
+}
+
+.ojt-case-callout.is-info .ojt-case-callout-head {
+  color: #1d4ed8;
+}
+
+.ojt-case-callout-body {
+  font-size: 14px;
+  color: #1e293b;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-case-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.ojt-case-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s var(--ease-smooth);
+}
+
+.ojt-case-link-btn.is-workspace {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #1d4ed8;
+}
+
+.ojt-case-link-btn.is-workspace:hover {
+  background: #1d4ed8;
+}
+
+.ojt-case-link-btn.is-notion {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.ojt-case-link-btn.is-notion:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+/* 11. 실무 체크포인트 리스트 */
+.ojt-checkpoints-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ojt-check-card {
+  padding: 18px 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.ojt-check-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.ojt-check-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 15px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ojt-check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ojt-check-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.ojt-check-desc {
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.ojt-check-detail {
+  font-size: 14px;
+  color: #1d4ed8;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+/* OJT 뷰 반응형 브레이크포인트 */
+@media (max-width: 1279px) {
+  .ojt-process-flow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ojt-process-arrow {
+    display: none;
+  }
+
+  .ojt-shortcuts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ojt-hubs-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .ojt-anchor-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ojt-parts-grid,
+  .ojt-pillars-grid,
+  .ojt-tracks-grid,
+  .ojt-cases-grid,
+  .ojt-checkpoints-list {
+    grid-template-columns: 1fr;
+  }
+
+  .ojt-process-flow,
+  .ojt-hubs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ojt-hero-meta {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  .ojt-hero {
+    padding: 20px;
+  }
+
+  .ojt-anchor-bar,
+  .ojt-process-flow,
+  .ojt-shortcuts-grid,
+  .ojt-hubs-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ojt-part-card,
+  .ojt-pillar-card,
+  .ojt-track-card,
+  .ojt-case-card,
+  .ojt-check-card {
+    padding: 16px;
+  }
+
+  .ojt-check-card {
+    flex-direction: column;
+    gap: 10px;
+  }
+}

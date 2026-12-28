@@ -13,6 +13,7 @@ import { VacationsView } from './components/VacationsView';
 import { KpiView } from './components/KpiView';
 import { WorkInfoView } from './components/WorkInfoView';
 import { OnboardingView } from './components/OnboardingView';
+import { OjtGuideView } from './components/OjtGuideView';
 import { PolicyView } from './components/PolicyView';
 import { DesignVoteView } from './components/DesignVoteView';
 import { PublicDesignVotePage } from './components/vote/PublicDesignVotePage';
@@ -26,6 +27,7 @@ import {
   Target,
   BookOpen,
   UserPlus,
+  Handshake,
   BookMarked,
   Vote,
   ShieldAlert,
@@ -51,6 +53,7 @@ type NavTab =
   | 'kpi'
   | 'work_info'
   | 'onboarding'
+  | 'ojt'
   | 'policy'
   | 'design_vote'
   | 'audit';
@@ -107,6 +110,13 @@ function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.
     return 'onboarding';
   }
   if (
+    cleanHash === 'ojt' ||
+    cleanHash === 'collab-ojt' ||
+    cleanHash.startsWith('ojt/')
+  ) {
+    return 'ojt';
+  }
+  if (
     cleanHash === 'policy' ||
     cleanHash === 'policies' ||
     cleanHash.startsWith('policy/')
@@ -139,6 +149,7 @@ const NAV_LABELS: Record<NavTab, string> = {
   kpi: 'KPI 목표 및 평가',
   work_info: '업무 관련 정보',
   onboarding: '신규 입사자 온보딩',
+  ojt: '유관부서 협업 OJT',
   policy: '시선닷컴 정책서',
   design_vote: '디자인 시안 투표',
   audit: '권한 설정 및 감사 로그',
@@ -152,6 +163,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   kpi: NAV_LABELS.kpi,
   work_info: NAV_LABELS.work_info,
   onboarding: NAV_LABELS.onboarding,
+  ojt: NAV_LABELS.ojt,
   policy: NAV_LABELS.policy,
   design_vote: NAV_LABELS.design_vote,
   audit: NAV_LABELS.audit,
@@ -554,6 +566,18 @@ export function App() {
           </a>
 
           <a
+            href="#/ojt"
+            className={`nav-item ${activeTab === 'ojt' ? 'active' : ''}`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo('ojt');
+            }}
+          >
+            <Handshake size={18} />
+            <span>{NAV_LABELS.ojt}</span>
+          </a>
+
+          <a
             href="#/policy"
             className={`nav-item ${activeTab === 'policy' ? 'active' : ''}`}
             onClick={(e) => {
@@ -729,6 +753,11 @@ export function App() {
               currentUser={currentUser}
               isViewer={isViewer}
               onShowToast={showToast}
+            />
+          )}
+          {activeTab === 'ojt' && (
+            <OjtGuideView
+              onNavigate={(tab) => navigateTo(tab)}
             />
           )}
           {activeTab === 'policy' && (

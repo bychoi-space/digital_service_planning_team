@@ -9,6 +9,7 @@ import { VacationsView } from '../VacationsView';
 import { KpiView } from '../KpiView';
 import { WorkInfoView } from '../WorkInfoView';
 import { OnboardingView } from '../OnboardingView';
+import { OjtGuideView, type OjtSectionKey } from '../OjtGuideView';
 import { PolicyView } from '../PolicyView';
 import { AuditLogsView } from '../AuditLogsView';
 import {
@@ -18,6 +19,7 @@ import {
   Target,
   BookOpen,
   UserPlus,
+  Handshake,
   BookMarked,
   ShieldAlert,
   FileDown,
@@ -38,6 +40,7 @@ export type PdfNavTab =
   | 'kpi'
   | 'work_info'
   | 'onboarding'
+  | 'ojt'
   | 'policy'
   | 'design_vote'
   | 'audit';
@@ -63,6 +66,7 @@ interface PdfCaptureJob {
   menuTitle: string;
   subLabel?: string;
   overviewPillarIds?: number[];
+  ojtSections?: OjtSectionKey[];
   tasksViewMode?: 'kanban' | 'list';
   kpiModeTab?: KpiModeTab;
   policyDomain?: PolicyDomain;
@@ -150,6 +154,15 @@ function buildMenuGroups(currentUser: User): PdfMenuGroup[] {
       title: '신규 입사자 온보딩',
       icon: UserPlus,
       options: [{ id: 'onboarding:main', label: '전 주차 온보딩 체크리스트', defaultChecked: true }],
+    },
+    {
+      key: 'ojt',
+      title: '유관부서 협업 OJT',
+      icon: Handshake,
+      options: [
+        { id: 'ojt:summary', label: 'PART 01. 서비스기획팀 업무 요약', defaultChecked: true },
+        { id: 'ojt:collab', label: 'PART 02. 온라인마케팅팀 협업 방식 및 사례', defaultChecked: true },
+      ],
     },
     {
       key: 'policy',
@@ -258,6 +271,14 @@ const ATOMIC_BLOCK_SELECTOR = [
   '.kpi-peer-card',
   '.winfo-table tbody tr',
   '.onb-item-row',
+  '.ojt-part-card',
+  '.ojt-pillar-card',
+  '.ojt-process-card',
+  '.ojt-shortcut-card',
+  '.ojt-hub-card',
+  '.ojt-track-card',
+  '.ojt-case-card',
+  '.ojt-check-card',
   '.policy-item-header',
   '.policy-rules-table tbody tr',
   '.audit-table tbody tr',
@@ -475,6 +496,24 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           jobId: 'onboarding:main',
           menuKey: 'onboarding',
           menuTitle: group.title,
+        });
+        return;
+      }
+
+      if (group.key === 'ojt') {
+        const sectionKeys = checkedOpts.map((o) =>
+          o.id === 'ojt:collab' ? 'collab' : 'summary'
+        ) as OjtSectionKey[];
+        const subLabel =
+          sectionKeys.length === group.options.length
+            ? '전체 가이드'
+            : checkedOpts.map((o) => o.label).join(', ');
+        jobs.push({
+          jobId: `ojt-${sectionKeys.join('-')}`,
+          menuKey: 'ojt',
+          menuTitle: group.title,
+          subLabel,
+          ojtSections: sectionKeys,
         });
         return;
       }
@@ -1114,6 +1153,12 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                     currentUser={currentUser}
                     isViewer={isViewer}
                     onShowToast={noopToast}
+                  />
+                )}
+                {activeCaptureJob.menuKey === 'ojt' && (
+                  <OjtGuideView
+                    pdfSelectedSections={activeCaptureJob.ojtSections}
+                    isPdfExport={true}
                   />
                 )}
                 {activeCaptureJob.menuKey === 'policy' && (
