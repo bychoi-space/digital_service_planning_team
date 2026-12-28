@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   OJT_TEAM_PARTS,
   OJT_CORE_PILLARS,
@@ -24,8 +24,6 @@ import {
   PenTool,
   Palette,
   Code2,
-  Play,
-  Pause,
   XCircle,
 } from 'lucide-react';
 
@@ -61,95 +59,84 @@ function renderShortcutIcon(tabKey: 'policy' | 'tasks' | 'vacations' | 'roadmap'
   }
 }
 
-// 참고 과제 4선 전용 와이드 SVG 모션 그래픽 (카드 전체 폭 균형 배치)
-function CaseMiniGraphic({ caseId }: { caseId: OjtCaseStudy['id'] }) {
+// 참고 과제 4선 전용 정적 미니 UI 도식 (모노톤 슬레이트 + 단일 블루 포인트)
+function CaseStaticGraphic({ caseId }: { caseId: OjtCaseStudy['id'] }) {
   if (caseId === 'case-br') {
     return (
-      <div className="ojt-mini-stage is-emerald" aria-hidden="true">
-        <svg viewBox="0 0 540 104" className="ojt-mini-svg">
-          {/* 좌측: 프로모션 이벤트 페이지 */}
-          <rect x="20" y="10" width="196" height="84" rx="11" fill="#ffffff" stroke="#a7f3d0" strokeWidth="1.6" />
-          <rect x="34" y="21" width="168" height="24" rx="6" fill="#ecfdf5" />
-          <rect x="44" y="29" width="88" height="8" rx="4" fill="#10b981" opacity="0.78" />
-          <rect x="34" y="53" width="152" height="9" rx="4.5" fill="#e2e8f0" />
-          <rect x="34" y="69" width="102" height="15" rx="7.5" fill="#059669" />
+      <div className="ojt-mini-stage" aria-hidden="true">
+        <svg viewBox="0 0 540 100" className="ojt-mini-svg">
+          <rect x="20" y="10" width="196" height="80" rx="10" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <rect x="34" y="21" width="168" height="22" rx="5" fill="#f1f5f9" />
+          <rect x="44" y="28" width="84" height="8" rx="4" fill="#64748b" opacity="0.65" />
+          <rect x="34" y="51" width="150" height="8" rx="4" fill="#e2e8f0" />
+          <rect x="34" y="66" width="96" height="14" rx="7" fill="#0f172a" />
 
-          {/* 중앙 연결 흐름 */}
-          <path d="M226 52 L286 52" stroke="#059669" strokeWidth="2.6" strokeDasharray="6 4" className="ojt-svg-flow-line" />
-          <polygon points="284,46 296,52 284,58" fill="#059669" />
+          <line x1="226" y1="50" x2="286" y2="50" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5 4" />
+          <polygon points="284,45 294,50 284,55" fill="#64748b" />
 
-          {/* 우측: 난수 쿠폰 발급 팝업 */}
-          <g className="ojt-svg-float-card">
-            <rect x="304" y="12" width="216" height="80" rx="12" fill="#0f172a" stroke="#34d399" strokeWidth="1.6" />
-            <rect x="322" y="24" width="96" height="7" rx="3.5" fill="#94a3b8" />
-            <rect x="322" y="40" width="128" height="22" rx="6" fill="#1e293b" stroke="#334155" />
-            <circle cx="335" cy="51" r="3.5" fill="#34d399" />
-            <rect x="345" y="48" width="88" height="6" rx="3" fill="#e2e8f0" />
-            <rect x="458" y="40" width="44" height="22" rx="6" fill="#10b981" className="ojt-svg-pulse-fill" />
-            <rect x="322" y="70" width="180" height="10" rx="5" fill="#334155" />
-          </g>
+          <rect x="304" y="10" width="216" height="80" rx="10" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
+          <rect x="322" y="22" width="92" height="7" rx="3.5" fill="#94a3b8" />
+          <rect x="322" y="38" width="128" height="22" rx="6" fill="#1e293b" stroke="#334155" />
+          <circle cx="335" cy="49" r="3" fill="#3b82f6" />
+          <rect x="345" y="46" width="88" height="6" rx="3" fill="#e2e8f0" />
+          <rect x="458" y="38" width="44" height="22" rx="6" fill="#2563eb" />
+          <rect x="322" y="68" width="180" height="10" rx="5" fill="#334155" />
         </svg>
-        <span className="ojt-mini-caption">이벤트 페이지 ➔ 난수 쿠폰 발급 · 복사 팝업</span>
+        <span className="ojt-mini-caption">이벤트 페이지 → 난수 쿠폰 발급 · 복사 팝업</span>
       </div>
     );
   }
 
   if (caseId === 'case-aboutpet') {
     return (
-      <div className="ojt-mini-stage is-emerald" aria-hidden="true">
-        <svg viewBox="0 0 540 104" className="ojt-mini-svg">
-          <rect x="20" y="10" width="500" height="84" rx="12" fill="#ffffff" stroke="#a7f3d0" strokeWidth="1.6" />
-          {/* 상단 선택 칩 2종 */}
-          <rect x="40" y="22" width="116" height="26" rx="13" fill="#059669" className="ojt-svg-chip-a" />
-          <circle cx="58" cy="35" r="5" fill="#ffffff" />
-          <rect x="71" y="32" width="66" height="6" rx="3" fill="#ffffff" />
+      <div className="ojt-mini-stage" aria-hidden="true">
+        <svg viewBox="0 0 540 100" className="ojt-mini-svg">
+          <rect x="20" y="10" width="500" height="80" rx="10" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <rect x="40" y="21" width="116" height="25" rx="12.5" fill="#2563eb" />
+          <circle cx="58" cy="33.5" r="4.5" fill="#ffffff" />
+          <rect x="70" y="30.5" width="66" height="6" rx="3" fill="#ffffff" />
 
-          <rect x="168" y="22" width="116" height="26" rx="13" fill="#ecfdf5" stroke="#34d399" strokeWidth="1.5" className="ojt-svg-chip-b" />
-          <circle cx="186" cy="35" r="5" fill="#059669" />
-          <rect x="199" y="32" width="66" height="6" rx="3" fill="#059669" />
+          <rect x="168" y="21" width="116" height="25" rx="12.5" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
+          <circle cx="186" cy="33.5" r="4.5" fill="#64748b" />
+          <rect x="198" y="30.5" width="66" height="6" rx="3" fill="#64748b" />
 
-          {/* 우측 자동 말머리 상태 표시 */}
-          <rect x="386" y="26" width="114" height="18" rx="9" fill="#f1f5f9" />
-          <rect x="398" y="32" width="90" height="6" rx="3" fill="#64748b" opacity="0.6" />
+          <rect x="386" y="25" width="114" height="17" rx="8.5" fill="#f1f5f9" />
+          <rect x="398" y="30.5" width="90" height="6" rx="3" fill="#94a3b8" />
 
-          {/* 하단 댓글 입력 바 */}
-          <rect x="40" y="58" width="372" height="24" rx="7" fill="#f1f5f9" stroke="#cbd5e1" />
-          <rect x="52" y="67" width="66" height="6" rx="3" fill="#059669" opacity="0.85" />
-          <rect x="128" y="67" width="196" height="6" rx="3" fill="#94a3b8" />
-          <rect x="422" y="58" width="78" height="24" rx="7" fill="#0f172a" />
-          <rect x="441" y="67" width="40" height="6" rx="3" fill="#ffffff" />
+          <rect x="40" y="55" width="372" height="24" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+          <rect x="52" y="64" width="66" height="6" rx="3" fill="#2563eb" />
+          <rect x="128" y="64" width="196" height="6" rx="3" fill="#94a3b8" />
+          <rect x="422" y="55" width="78" height="24" rx="6" fill="#0f172a" />
+          <rect x="441" y="64" width="40" height="6" rx="3" fill="#ffffff" />
         </svg>
-        <span className="ojt-mini-caption">고양이 / 강아지 선택 칩 ➔ 댓글 말머리 자동 등록</span>
+        <span className="ojt-mini-caption">고양이 / 강아지 선택 칩 → 댓글 말머리 자동 등록</span>
       </div>
     );
   }
 
   if (caseId === 'case-quickpay') {
     return (
-      <div className="ojt-mini-stage is-blue" aria-hidden="true">
-        <svg viewBox="0 0 540 104" className="ojt-mini-svg">
-          {/* 좌측: FO 주문서 */}
-          <rect x="20" y="10" width="204" height="84" rx="11" fill="#ffffff" stroke="#bfdbfe" strokeWidth="1.6" />
-          <rect x="34" y="20" width="72" height="8" rx="4" fill="#1d4ed8" />
-          <rect x="34" y="34" width="84" height="22" rx="6" fill="#eff6ff" stroke="#3b82f6" strokeWidth="1.8" className="ojt-svg-pulse-stroke" />
-          <rect x="126" y="34" width="84" height="22" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
-          <rect x="34" y="62" width="84" height="22" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
-          <rect x="126" y="62" width="84" height="22" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+      <div className="ojt-mini-stage" aria-hidden="true">
+        <svg viewBox="0 0 540 100" className="ojt-mini-svg">
+          <rect x="20" y="10" width="204" height="80" rx="10" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <rect x="34" y="20" width="72" height="7" rx="3.5" fill="#0f172a" />
+          <rect x="34" y="33" width="84" height="21" rx="5" fill="#eff6ff" stroke="#2563eb" strokeWidth="1.8" />
+          <rect x="126" y="33" width="84" height="21" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
+          <rect x="34" y="60" width="84" height="21" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
+          <rect x="126" y="60" width="84" height="21" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
 
-          {/* 중앙 양방향 연동 */}
-          <path d="M234 45 L298 45" stroke="#2563eb" strokeWidth="2.6" strokeDasharray="6 4" className="ojt-svg-flow-line" />
-          <polygon points="296,39 308,45 296,51" fill="#2563eb" />
-          <path d="M306 60 L242 60" stroke="#60a5fa" strokeWidth="2.2" strokeDasharray="5 4" className="ojt-svg-flow-line-rev" />
-          <polygon points="244,54 232,60 244,66" fill="#60a5fa" />
+          <line x1="234" y1="43" x2="298" y2="43" stroke="#64748b" strokeWidth="2" strokeDasharray="5 4" />
+          <polygon points="296,38 306,43 296,48" fill="#64748b" />
+          <line x1="306" y1="57" x2="242" y2="57" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5 4" />
+          <polygon points="244,52 234,57 244,62" fill="#94a3b8" />
 
-          {/* 우측: BO 어드민 */}
-          <rect x="316" y="10" width="204" height="84" rx="11" fill="#0f172a" stroke="#60a5fa" strokeWidth="1.6" />
-          <rect x="332" y="21" width="92" height="8" rx="4" fill="#93c5fd" />
-          <rect x="332" y="38" width="172" height="14" rx="4" fill="#1e293b" />
-          <rect x="340" y="42" width="68" height="6" rx="3" fill="#38bdf8" />
-          <rect x="332" y="57" width="172" height="14" rx="4" fill="#1e293b" />
-          <rect x="340" y="61" width="106" height="6" rx="3" fill="#64748b" />
-          <rect x="332" y="77" width="90" height="8" rx="4" fill="#2563eb" />
+          <rect x="316" y="10" width="204" height="80" rx="10" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
+          <rect x="332" y="21" width="92" height="7" rx="3.5" fill="#cbd5e1" />
+          <rect x="332" y="36" width="172" height="14" rx="4" fill="#1e293b" />
+          <rect x="340" y="40" width="68" height="6" rx="3" fill="#3b82f6" />
+          <rect x="332" y="55" width="172" height="14" rx="4" fill="#1e293b" />
+          <rect x="340" y="59" width="106" height="6" rx="3" fill="#64748b" />
+          <rect x="332" y="74" width="88" height="8" rx="4" fill="#2563eb" />
         </svg>
         <span className="ojt-mini-caption">FO 주문서 결제수단 재정렬 ⇄ BO 어드민 조회·프로모션 관리</span>
       </div>
@@ -157,59 +144,44 @@ function CaseMiniGraphic({ caseId }: { caseId: OjtCaseStudy['id'] }) {
   }
 
   return (
-    <div className="ojt-mini-stage is-blue" aria-hidden="true">
-      <svg viewBox="0 0 540 104" className="ojt-mini-svg">
-        {/* 4개 구매여정 지면 슬롯 */}
+    <div className="ojt-mini-stage" aria-hidden="true">
+      <svg viewBox="0 0 540 100" className="ojt-mini-svg">
         {[0, 1, 2, 3].map((idx) => {
           const x = 20 + idx * 78;
           return (
             <g key={idx}>
-              <rect x={x} y="12" width="68" height="80" rx="9" fill="#ffffff" stroke="#bfdbfe" strokeWidth="1.6" />
-              <rect x={x + 8} y="21" width="52" height="18" rx="4" fill="#f1f5f9" />
-              <rect
-                x={x + 8}
-                y="46"
-                width="52"
-                height="18"
-                rx="4"
-                fill="#2563eb"
-                className={`ojt-svg-slot-glow ojt-slot-d${idx}`}
-              />
-              <rect x={x + 8} y="71" width="36" height="6" rx="3" fill="#cbd5e1" />
+              <rect x={x} y="10" width="68" height="80" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+              <rect x={x + 8} y="19" width="52" height="18" rx="4" fill="#f1f5f9" />
+              <rect x={x + 8} y="44" width="52" height="17" rx="4" fill="#2563eb" />
+              <rect x={x + 8} y="68" width="36" height="6" rx="3" fill="#cbd5e1" />
             </g>
           );
         })}
 
-        {/* 연결 흐름 */}
-        <path d="M332 52 L374 52" stroke="#2563eb" strokeWidth="2.6" strokeDasharray="6 4" className="ojt-svg-flow-line" />
-        <polygon points="372,46 384,52 372,58" fill="#2563eb" />
+        <line x1="332" y1="50" x2="374" y2="50" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5 4" />
+        <polygon points="372,45 382,50 372,55" fill="#64748b" />
 
-        {/* 우측: 어드민 직접 관리 */}
-        <rect x="392" y="12" width="128" height="80" rx="11" fill="#0f172a" stroke="#60a5fa" strokeWidth="1.6" />
-        <rect x="406" y="24" width="66" height="7" rx="3.5" fill="#93c5fd" />
-        <rect x="406" y="39" width="100" height="22" rx="6" fill="#1e3a8a" stroke="#3b82f6" />
-        <rect x="418" y="47" width="76" height="6" rx="3" fill="#ffffff" />
-        <rect x="406" y="69" width="100" height="11" rx="5.5" fill="#10b981" />
+        <rect x="392" y="10" width="128" height="80" rx="10" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
+        <rect x="406" y="22" width="66" height="7" rx="3.5" fill="#cbd5e1" />
+        <rect x="406" y="37" width="100" height="22" rx="6" fill="#1e293b" stroke="#3b82f6" strokeWidth="1.5" />
+        <rect x="418" y="45" width="76" height="6" rx="3" fill="#ffffff" />
+        <rect x="406" y="67" width="100" height="11" rx="5.5" fill="#2563eb" />
       </svg>
-      <span className="ojt-mini-caption">4개 지면 슬롯(PDP·위시·장바구니·주문서) ➔ 어드민 직접 교체</span>
+      <span className="ojt-mini-caption">4개 지면 슬롯(PDP·위시·장바구니·주문서) → 어드민 직접 교체</span>
     </div>
   );
 }
 
-// 인터랙티브 트랙 파이프라인 렌더러 (방향 쉐브론 + 균등 3열 푸터)
+// 정적 파이프라인 보드 (모션 제거, 깔끔한 단색 위계)
 function TrackPipelineBoard({
   track,
-  activeStep,
-  onSelectStep,
   isPdfExport,
 }: {
   track: OjtCollabTrack;
-  activeStep: number;
-  onSelectStep: (idx: number) => void;
   isPdfExport: boolean;
 }) {
   return (
-    <div className={`ojt-pipeline-board ${track.themeClass}`}>
+    <div className="ojt-pipeline-board">
       {isPdfExport && (
         <div className="ojt-pipeline-pdf-head">
           <span className="ojt-pipeline-badge">{track.badge}</span>
@@ -217,39 +189,23 @@ function TrackPipelineBoard({
         </div>
       )}
 
-      {/* 상단 흐르는 모션 프로그레스 레일 */}
-      <div className="ojt-pipeline-progress-bar" aria-hidden="true">
-        <div className="ojt-pipeline-rail-pulse" />
-      </div>
-
-      {/* 6단계 카드 + 단계 간 방향 화살표 */}
+      {/* 6단계 정적 흐름 */}
       <div className="ojt-pipeline-flow">
-        {track.nodes.map((node, idx) => {
-          const isActive = !isPdfExport && activeStep === idx;
-          return (
-            <React.Fragment key={node.step}>
-              <button
-                type="button"
-                className={`ojt-pipe-node ${isActive ? 'is-active' : ''}`}
-                onClick={() => onSelectStep(idx)}
-              >
-                <div className="ojt-pipe-node-top">
-                  <span className="ojt-pipe-step-num">{node.step}</span>
-                  <span className="ojt-pipe-tool">{node.tool}</span>
-                </div>
-                <strong className="ojt-pipe-label">{node.label}</strong>
-                <span className="ojt-pipe-owner">{node.owner}</span>
-              </button>
-              {idx < track.nodes.length - 1 && (
-                <ChevronRight
-                  size={17}
-                  className={`ojt-pipe-chevron ${isActive ? 'is-lit' : ''}`}
-                  aria-hidden="true"
-                />
-              )}
-            </React.Fragment>
-          );
-        })}
+        {track.nodes.map((node, idx) => (
+          <React.Fragment key={node.step}>
+            <div className={`ojt-pipe-node ${node.isPlanningStep ? 'is-planning' : ''}`}>
+              <div className="ojt-pipe-node-top">
+                <span className="ojt-pipe-step-num">{node.step}</span>
+                <span className="ojt-pipe-tool">{node.tool}</span>
+              </div>
+              <strong className="ojt-pipe-label">{node.label}</strong>
+              <span className="ojt-pipe-owner">{node.owner}</span>
+            </div>
+            {idx < track.nodes.length - 1 && (
+              <ChevronRight size={17} className="ojt-pipe-chevron" aria-hidden="true" />
+            )}
+          </React.Fragment>
+        ))}
       </div>
 
       {/* 균등 3열 요약 바 */}
@@ -277,16 +233,6 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
   isPdfExport = false,
 }) => {
   const [activeTrackId, setActiveTrackId] = useState<'track_a' | 'track_b'>('track_a');
-  const [activeStepIdx, setActiveStepIdx] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(() => !isPdfExport);
-
-  useEffect(() => {
-    if (isPdfExport || !isPlaying) return;
-    const timer = window.setInterval(() => {
-      setActiveStepIdx((prev) => (prev + 1) % 6);
-    }, 1700);
-    return () => window.clearInterval(timer);
-  }, [isPdfExport, isPlaying]);
 
   const showSummary =
     !isPdfExport ||
@@ -306,10 +252,9 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
   return (
     <div className={`ojt-container ${isPdfExport ? 'is-pdf-export' : ''}`}>
       {/* ================================================================= */}
-      {/* 1. 비주얼 히어로 배너 (컷팅 없는 풀 비율 일러스트 + Seamless 블렌딩) */}
+      {/* 1. 고정 비주얼 히어로 배너                                        */}
       {/* ================================================================= */}
       <section className="ojt-hero-visual-card">
-        <div className="ojt-hero-glow" aria-hidden="true" />
         <div className="ojt-hero-copy">
           <div className="ojt-hero-badge">
             <Handshake size={15} />
@@ -335,13 +280,13 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
           <img
             src={ojtImgUrl('ojt-hero-banner.jpg')}
             alt="온라인마케팅팀과 서비스기획팀 협업 비주얼 일러스트"
-            className={`ojt-hero-art-img ${isPdfExport ? '' : 'is-floating'}`}
+            className="ojt-hero-art-img"
           />
         </div>
       </section>
 
       {/* ================================================================= */}
-      {/* PART 01. 서비스기획팀 한눈에 보기                                  */}
+      {/* 01. 서비스기획팀 한눈에 보기                                      */}
       {/* ================================================================= */}
       {showSummary && (
         <section className="ojt-section-group">
@@ -350,10 +295,10 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
             <h3 className="ojt-sec-title">서비스기획팀 한눈에 보기</h3>
           </div>
 
-          {/* 상단: 3개 파트 초압축 카드 */}
+          {/* 3개 파트 카드 (절제된 모노톤 + 워크스페이스 링크만 블루 포인트) */}
           <div className="ojt-parts-grid">
             {OJT_TEAM_PARTS.map((part) => (
-              <article key={part.id} className={`card ojt-part-card ${part.themeClass}`}>
+              <article key={part.id} className="card ojt-part-card">
                 <div className="ojt-part-top">
                   <div className="ojt-part-icon-wrap">{renderPartIcon(part.id)}</div>
                   <div className="ojt-part-id">
@@ -386,7 +331,7 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
             ))}
           </div>
 
-          {/* 중단: 좌(협업 브릿지 일러스트 풀-핏) + 우(3대 핵심 영역 3행) 황금비 2열 보드 */}
+          {/* 좌(여백 없는 풀-핏 브릿지 일러스트) + 우(3대 핵심 영역 3행) */}
           <div className="card ojt-bridge-split">
             <div className="ojt-bridge-left">
               <div className="ojt-bridge-art-box">
@@ -397,17 +342,17 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
                 />
               </div>
               <div className="ojt-bridge-caption-bar">
-                <span className="ojt-bridge-step is-emerald">마케팅 발의</span>
+                <span className="ojt-bridge-step">마케팅 발의</span>
                 <ChevronRight size={15} className="ojt-bridge-arrow" aria-hidden="true" />
-                <span className="ojt-bridge-step is-blue">서비스기획 설계 · 제작</span>
+                <span className="ojt-bridge-step is-primary">서비스기획 설계 · 제작</span>
                 <ChevronRight size={15} className="ojt-bridge-arrow" aria-hidden="true" />
-                <span className="ojt-bridge-step is-purple">시선닷컴 오픈</span>
+                <span className="ojt-bridge-step">시선닷컴 오픈</span>
               </div>
             </div>
 
             <div className="ojt-bridge-right">
               {OJT_CORE_PILLARS.map((pillar) => (
-                <div key={pillar.id} className={`ojt-pillar-row ${pillar.themeClass}`}>
+                <div key={pillar.id} className="ojt-pillar-row">
                   <span className="ojt-pillar-mini-badge">{pillar.badge}</span>
                   <div className="ojt-pillar-row-body">
                     <h4 className="ojt-pillar-mini-title">{pillar.title}</h4>
@@ -418,7 +363,7 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
             </div>
           </div>
 
-          {/* 하단: 포털 바로가기 4열 균등 그리드 */}
+          {/* 하단 포털 바로가기 4열 균등 그리드 */}
           {!isPdfExport && onNavigate && (
             <div className="ojt-portal-grid">
               {OJT_PORTAL_SHORTCUTS.map((sc) => (
@@ -444,14 +389,14 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* PART 02. 협업 모션그래픽 + 참고 과제 4선 + 벤토 핵심 약속          */}
+      {/* 02~04. 협업 프로세스 + 참고 과제 4선 + 핵심 약속                   */}
       {/* ================================================================= */}
       {showCollab && (
         <>
-          {/* 02. 인터랙티브 모션그래픽 협업 파이프라인 (트랙 탭 스테이지 내 통합) */}
+          {/* 02. 정적 협업 파이프라인 (트랙 A/B 탭 전환, 제휴에도 기획 단계 포함) */}
           <section className="ojt-section-group">
             <div className="ojt-sec-head">
-              <span className="ojt-sec-badge is-collab">02</span>
+              <span className="ojt-sec-badge">02</span>
               <h3 className="ojt-sec-title">온라인마케팅팀 협업 프로세스</h3>
             </div>
 
@@ -465,79 +410,49 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
                         type="button"
                         role="tab"
                         aria-selected={activeTrackId === tr.id}
-                        className={`ojt-stage-tab ${tr.themeClass} ${
-                          activeTrackId === tr.id ? 'active' : ''
-                        }`}
-                        onClick={() => {
-                          setActiveTrackId(tr.id);
-                          setActiveStepIdx(0);
-                        }}
+                        className={`ojt-stage-tab ${activeTrackId === tr.id ? 'active' : ''}`}
+                        onClick={() => setActiveTrackId(tr.id)}
                       >
-                        <span className="ojt-stage-tab-dot" />
                         <span>{tr.tabTitle}</span>
                       </button>
                     ))}
                   </div>
-
-                  <button
-                    type="button"
-                    className="ojt-stage-play-btn"
-                    onClick={() => setIsPlaying((p) => !p)}
-                    aria-label={isPlaying ? '모션 일시정지' : '모션 재생'}
-                    title={isPlaying ? '일시정지' : '재생'}
-                  >
-                    {isPlaying ? <Pause size={15} /> : <Play size={15} />}
-                    <span>{isPlaying ? '일시정지' : '재생'}</span>
-                  </button>
                 </div>
               )}
 
               {isPdfExport ? (
                 <div className="ojt-pdf-tracks-stack">
                   {OJT_COLLAB_TRACKS.map((tr) => (
-                    <TrackPipelineBoard
-                      key={tr.id}
-                      track={tr}
-                      activeStep={-1}
-                      onSelectStep={() => {}}
-                      isPdfExport={true}
-                    />
+                    <TrackPipelineBoard key={tr.id} track={tr} isPdfExport={true} />
                   ))}
                 </div>
               ) : (
-                <TrackPipelineBoard
-                  track={selectedTrack}
-                  activeStep={activeStepIdx}
-                  onSelectStep={(idx) => {
-                    setActiveStepIdx(idx);
-                    setIsPlaying(false);
-                  }}
-                  isPdfExport={false}
-                />
+                <TrackPipelineBoard track={selectedTrack} isPdfExport={false} />
               )}
             </div>
           </section>
 
-          {/* 03. 실제 참고 과제 4선 (4단 정돈 카드 + 와이드 미니 UI 모션) */}
+          {/* 03. 실제 참고 과제 4선 (고정 와이드 도식 + 절제된 컬러) */}
           <section className="ojt-section-group">
             <div className="ojt-sec-head">
-              <span className="ojt-sec-badge is-collab">03</span>
+              <span className="ojt-sec-badge">03</span>
               <h3 className="ojt-sec-title">실제 협업 참고 과제 4선</h3>
             </div>
 
             <div className="ojt-cases-grid">
               {OJT_CASE_STUDIES.map((cs) => (
-                <article
-                  key={cs.id}
-                  className={`card ojt-case-card ${
-                    cs.trackId === 'track_a' ? 'is-track-a' : 'is-track-b'
-                  }`}
-                >
-                  <CaseMiniGraphic caseId={cs.id} />
+                <article key={cs.id} className="card ojt-case-card">
+                  <CaseStaticGraphic caseId={cs.id} />
 
                   <div className="ojt-case-body">
                     <div className="ojt-case-meta">
-                      <span className="ojt-case-track-pill">{cs.trackBadge}</span>
+                      <span
+                        className={`ojt-case-track-pill ${
+                          cs.trackId === 'track_b' ? 'is-primary' : ''
+                        }`}
+                      >
+                        {cs.trackBadge}
+                      </span>
                       <span className="ojt-case-period">{cs.period}</span>
                     </div>
 
@@ -548,7 +463,7 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
 
                     <div
                       className={`ojt-case-takeaway ${
-                        cs.takeawayTone === 'warning' ? 'is-warning' : 'is-info'
+                        cs.takeawayTone === 'warning' ? 'is-warning' : 'is-neutral'
                       }`}
                     >
                       {cs.takeawayTone === 'warning' ? (
@@ -581,15 +496,14 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
             </div>
           </section>
 
-          {/* 04. 대칭 벤토 그리드 — 좌(2단 Before/After) + 우(2×2 골든 룰) */}
+          {/* 04. 대칭 벤토 그리드 — 좌(Before/After 화이트+포인트라인) + 우(2×2 골든 룰) */}
           <section className="ojt-section-group">
             <div className="ojt-sec-head">
-              <span className="ojt-sec-badge is-collab">04</span>
+              <span className="ojt-sec-badge">04</span>
               <h3 className="ojt-sec-title">원활한 협업을 위한 핵심 약속</h3>
             </div>
 
             <div className="ojt-rules-bento">
-              {/* 좌측 2단 스택 (Before / After) */}
               <div className="ojt-compare-stack">
                 <article className="card ojt-compare-card is-bad">
                   <div className="ojt-compare-head">
@@ -598,9 +512,9 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
                   </div>
                   <div className="ojt-compare-diagram">
                     <span className="ojt-cmp-node">건별 수정</span>
-                    <span className="ojt-cmp-pingpong" aria-hidden="true">⇄</span>
+                    <span className="ojt-cmp-arrow is-bad" aria-hidden="true">⇄</span>
                     <span className="ojt-cmp-node">디자인 재작업</span>
-                    <span className="ojt-cmp-pingpong" aria-hidden="true">⇄</span>
+                    <span className="ojt-cmp-arrow is-bad" aria-hidden="true">⇄</span>
                     <span className="ojt-cmp-node">퍼블 재작업</span>
                   </div>
                   <p className="ojt-compare-note">
@@ -615,9 +529,9 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
                   </div>
                   <div className="ojt-compare-diagram">
                     <span className="ojt-cmp-node is-good">제휴처·MD 취합</span>
-                    <span className="ojt-cmp-arrow" aria-hidden="true">➔</span>
+                    <span className="ojt-cmp-arrow is-good" aria-hidden="true">→</span>
                     <span className="ojt-cmp-node is-good">디자인 1회</span>
-                    <span className="ojt-cmp-arrow" aria-hidden="true">➔</span>
+                    <span className="ojt-cmp-arrow is-good" aria-hidden="true">→</span>
                     <span className="ojt-cmp-node is-good">퍼블 · 오픈</span>
                   </div>
                   <p className="ojt-compare-note">
@@ -626,7 +540,6 @@ export const OjtGuideView: React.FC<OjtGuideViewProps> = ({
                 </article>
               </div>
 
-              {/* 우측 2×2 벤토 그리드 (4대 골든 룰) */}
               <div className="ojt-golden-bento">
                 {OJT_GOLDEN_RULES.map((rule) => (
                   <article key={rule.num} className="card ojt-golden-card">
