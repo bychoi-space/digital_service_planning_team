@@ -118,6 +118,7 @@ export const ROADMAP_WEEKS: RoadmapWeekMeta[] = (() => {
 })();
 
 export const ROADMAP_TARGET_QUARTER_OPTIONS = [
+  '미정',
   '26년 4Q',
   '27년 1Q',
   '27년 2Q',
@@ -490,7 +491,7 @@ function mapRowToRoadmapItem(row: RawRoadmapRow): RoadmapItem {
     title: String(row.title ?? '').trim(),
     note: String(row.note ?? '').trim(),
     origin: String(row.origin ?? '').trim(),
-    targetQuarter: String(row.target_quarter ?? '27년 1Q').trim(),
+    targetQuarter: String(row.target_quarter ?? '미정').trim() || '미정',
     priority,
     isRequired: Boolean(row.is_required),
     purpose: String(row.purpose ?? '').trim(),
@@ -665,7 +666,7 @@ export class RoadmapService {
       title: cleanTitle,
       note: input.note.trim(),
       origin: input.origin.trim(),
-      target_quarter: input.targetQuarter.trim() || '27년 1Q',
+      target_quarter: input.targetQuarter.trim() || '미정',
       priority: input.priority,
       is_required: Boolean(input.isRequired),
       purpose: input.purpose.trim(),

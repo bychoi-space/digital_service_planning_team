@@ -1282,7 +1282,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                             </button>
                           </div>
                           {item.memo && (
-                            <div className="roadmap-list-memo">메모: {item.memo}</div>
+                            <div className="roadmap-list-memo">{item.memo}</div>
                           )}
                         </div>
                       </td>
@@ -1339,6 +1339,9 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                                 {item.devOwner} {formatWeeks(item.devWeeks)}
                               </span>
                             </div>
+                          )}
+                          {!item.planOwner && !item.devOwner && (
+                            <span className="roadmap-sub-muted">미배정</span>
                           )}
                         </div>
                       </td>
@@ -2154,7 +2157,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <div className="roadmap-modal-section">
                   <label className="form-label">부서 간 협의 메모</label>
                   <textarea
-                    rows={2}
+                    rows={4}
                     value={form.memo}
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, memo: e.target.value }))

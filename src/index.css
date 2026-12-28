@@ -16347,9 +16347,10 @@ strong.is-complete-same {
   font-size: 14px;
   color: #1d4ed8;
   background: #eff6ff;
-  padding: 3px 9px;
+  padding: 6px 10px;
   border-radius: 6px;
-  width: fit-content;
+  white-space: pre-line;
+  line-height: 1.5;
 }
 
 .roadmap-cell-stack {
