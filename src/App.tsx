@@ -1,6 +1,16 @@
-import { useState, useEffect, useRef } from 'react';
-import type { User } from './types';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import type { PublicAccessConfig, PublicAccessTabKey, User } from './types';
 import { PlanningStorageService } from './services/storage';
+import {
+  PUBLIC_ACCESS_UPDATED_EVENT,
+  PUBLIC_PAGE_DEFINITIONS,
+  PublicAccessService,
+  buildPublicGuestUser,
+  buildPublicPageUrl,
+  getStoredPublicEditorName,
+  isConfigurablePublicTab,
+  setStoredPublicEditorName,
+} from './services/publicAccessService';
 import {
   resolveViewerModeBadgeText,
   resolveMobileViewerBadgeText,
@@ -36,12 +46,16 @@ import {
   AlertTriangle,
   Info,
   FileDown,
+  LogIn,
   LogOut,
   KeyRound,
   Lock,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Copy,
+  Loader2,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 
@@ -90,10 +104,16 @@ function parseAuthModeFromHash(hash: string = typeof window !== 'undefined' ? wi
   return 'login';
 }
 
-// URL 해시로부터 현재 탭 파싱 (새로고침, 서브라우트 및 쿼리 파라미터 지원)
-function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): NavTab {
-  if (typeof window === 'undefined') return 'overview';
+// URL 해시로부터 명시된 탭만 파싱 (빈 해시·로그인·회원가입 해시는 null 반환)
+function parseExplicitTabFromHash(
+  hash: string = typeof window !== 'undefined' ? window.location.hash : ''
+): NavTab | null {
+  if (typeof window === 'undefined') return null;
   const cleanHash = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase().trim();
+  if (!cleanHash || cleanHash === 'login' || cleanHash === 'register' || cleanHash === 'signup') {
+    return null;
+  }
+  if (cleanHash === 'overview' || cleanHash.startsWith('overview/')) return 'overview';
   if (cleanHash === 'roadmap' || cleanHash.startsWith('roadmap/')) return 'roadmap';
   if (cleanHash === 'tasks' || cleanHash.startsWith('tasks/')) return 'tasks';
   if (cleanHash === 'schedule' || cleanHash === 'vacations' || cleanHash.startsWith('schedule/')) return 'vacations';
@@ -131,7 +151,12 @@ function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.
     return 'design_vote';
   }
   if (cleanHash === 'audit' || cleanHash === 'logs' || cleanHash.startsWith('audit/')) return 'audit';
-  return 'overview';
+  return null;
+}
+
+// URL 해시로부터 현재 탭 파싱 (새로고침, 서브라우트 및 쿼리 파라미터 지원)
+function parseTabFromHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): NavTab {
+  return parseExplicitTabFromHash(hash) ?? 'overview';
 }
 
 function tabToHash(tab: NavTab): string {
@@ -187,16 +212,68 @@ export function App() {
 
   const [activeTab, setActiveTabState] = useState<NavTab>(() => parseTabFromHash());
   const [authMode, setAuthMode] = useState<AuthMode>(() => parseAuthModeFromHash());
+  const [currentHash, setCurrentHash] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.hash : ''
+  );
   const [publicVoteRoute, setPublicVoteRoute] = useState<{
     isVoteRoute: boolean;
     pollId: string;
   }>(() => parsePublicVoteFromHash());
+  const [publicAccessConfig, setPublicAccessConfig] = useState<PublicAccessConfig>(() =>
+    PublicAccessService.getCachedConfig()
+  );
+  const [hasResolvedPublicConfig, setHasResolvedPublicConfig] = useState<boolean>(false);
+  const [publicEditorName, setPublicEditorName] = useState<string>(() =>
+    getStoredPublicEditorName()
+  );
+  const [copiedPublicUrl, setCopiedPublicUrl] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('ds_portal_sidebar_collapsed_v1') === '1';
   });
   const pendingDeepHashRef = useRef<string | null>(null);
+
+  const handlePublicEditorNameChange = useCallback((nextName: string) => {
+    setPublicEditorName(nextName);
+    setStoredPublicEditorName(nextName);
+  }, []);
+
+  const publicGuestUser = useMemo<User>(
+    () => buildPublicGuestUser(publicEditorName),
+    [publicEditorName]
+  );
+
+  // 현재 해시가 비로그인 공개 허용 화면인지 계산
+  const explicitHashTab = useMemo(
+    () => parseExplicitTabFromHash(currentHash),
+    [currentHash]
+  );
+
+  const isCheckingPublicAccess = useMemo(() => {
+    if (isAuthenticated || publicVoteRoute.isVoteRoute) return false;
+    if (!explicitHashTab || !isConfigurablePublicTab(explicitHashTab)) return false;
+    if (publicAccessConfig.pages[explicitHashTab]?.enabled) return false;
+    return !hasResolvedPublicConfig;
+  }, [
+    isAuthenticated,
+    publicVoteRoute.isVoteRoute,
+    explicitHashTab,
+    publicAccessConfig,
+    hasResolvedPublicConfig,
+  ]);
+
+  const activePublicTab: PublicAccessTabKey | null = useMemo(() => {
+    if (isAuthenticated || publicVoteRoute.isVoteRoute) return null;
+    if (!explicitHashTab || !isConfigurablePublicTab(explicitHashTab)) return null;
+    return publicAccessConfig.pages[explicitHashTab]?.enabled ? explicitHashTab : null;
+  }, [isAuthenticated, publicVoteRoute.isVoteRoute, explicitHashTab, publicAccessConfig]);
+
+  const enabledPublicTabs = useMemo(
+    () =>
+      PUBLIC_PAGE_DEFINITIONS.filter((def) => publicAccessConfig.pages[def.key]?.enabled),
+    [publicAccessConfig]
+  );
 
   const handleToggleDesktopSidebar = () => {
     setIsSidebarCollapsed((prev) => {
@@ -234,11 +311,38 @@ export function App() {
     document.title = AUTH_TITLES[mode];
   };
 
+  // 비로그인 공개 화면 설정 원격 동기화 및 변경 이벤트 구독
+  useEffect(() => {
+    let active = true;
+    const syncLocalConfig = () => {
+      setPublicAccessConfig(PublicAccessService.getCachedConfig());
+    };
+    window.addEventListener(PUBLIC_ACCESS_UPDATED_EVENT, syncLocalConfig);
+
+    void PublicAccessService.fetchRemoteConfig()
+      .then((remoteConfig) => {
+        if (active) {
+          setPublicAccessConfig(remoteConfig);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setHasResolvedPublicConfig(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      window.removeEventListener(PUBLIC_ACCESS_UPDATED_EVENT, syncLocalConfig);
+    };
+  }, []);
+
   // 인증 상태 및 브라우저 뒤로가기/앞으로가기/URL 직접 입력(F5) 감지
   useEffect(() => {
     const syncRouteWithAuth = () => {
-      const currentHash = window.location.hash;
-      const pubVote = parsePublicVoteFromHash(currentHash);
+      const hashNow = window.location.hash;
+      setCurrentHash(hashNow);
+      const pubVote = parsePublicVoteFromHash(hashNow);
       setPublicVoteRoute(pubVote);
 
       // 비로그인·로그인 여부와 무관하게 공개 투표 경로(#/vote, #/vote/:id)는 리다이렉트 없이 그대로 열람 허용
@@ -247,27 +351,43 @@ export function App() {
       }
 
       if (!isAuthenticated) {
-        if (isAuthHash(currentHash)) {
-          const mode = parseAuthModeFromHash(currentHash);
+        const explicitTab = parseExplicitTabFromHash(hashNow);
+        if (explicitTab && isConfigurablePublicTab(explicitTab)) {
+          const isEnabled = Boolean(publicAccessConfig.pages[explicitTab]?.enabled);
+          if (isEnabled) {
+            setActiveTabState(explicitTab);
+            document.title = TAB_TITLES[explicitTab] || '서비스기획팀 업무포털';
+            return;
+          }
+          if (!hasResolvedPublicConfig) {
+            // 원격 공개 설정 확인 중에는 해시를 유지한 채 대기
+            return;
+          }
+        }
+
+        if (isAuthHash(hashNow)) {
+          const mode = parseAuthModeFromHash(hashNow);
           setAuthMode(mode);
           document.title = AUTH_TITLES[mode];
         } else {
-          // 비로그인 상태에서 딥링크(#/kpi/detail/..., #/tasks/..., #/policy/... 등) 접근 시 전체 해시 보존 후 #/login으로 이동
-          if (currentHash && currentHash !== '#' && currentHash !== '#/') {
-            pendingDeepHashRef.current = currentHash;
-            setActiveTabState(parseTabFromHash(currentHash));
+          // 비로그인 상태에서 비공개 딥링크(#/kpi/detail/..., #/work-info 등) 접근 시 전체 해시 보존 후 #/login으로 이동
+          if (hashNow && hashNow !== '#' && hashNow !== '#/') {
+            pendingDeepHashRef.current = hashNow;
+            setActiveTabState(parseTabFromHash(hashNow));
           }
           window.history.replaceState(null, '', '#/login');
+          setCurrentHash('#/login');
           setAuthMode('login');
           document.title = AUTH_TITLES.login;
         }
       } else {
-        if (!currentHash || currentHash === '#' || currentHash === '#/' || isAuthHash(currentHash)) {
+        if (!hashNow || hashNow === '#' || hashNow === '#/' || isAuthHash(hashNow)) {
           const targetHash = tabToHash(activeTab);
           window.history.replaceState(null, '', targetHash);
+          setCurrentHash(targetHash);
           document.title = TAB_TITLES[activeTab] || '서비스기획팀 업무포털';
         } else {
-          const parsed = parseTabFromHash(currentHash);
+          const parsed = parseTabFromHash(hashNow);
           setActiveTabState(parsed);
           document.title = TAB_TITLES[parsed] || '서비스기획팀 업무포털';
         }
@@ -278,9 +398,19 @@ export function App() {
 
     window.addEventListener('hashchange', syncRouteWithAuth);
     return () => window.removeEventListener('hashchange', syncRouteWithAuth);
-  }, [isAuthenticated, activeTab]);
+  }, [isAuthenticated, activeTab, publicAccessConfig, hasResolvedPublicConfig]);
 
-  // 마운트 시 Supabase 원격 DB와 1회 온디맨드 동기화 (전체 컨텐츠 강제 리마운트 제거)
+  // 비로그인 공개 화면 진입 시 해당 화면에 필요한 최소 데이터만 격리 동기화
+  useEffect(() => {
+    if (isAuthenticated || !activePublicTab) return;
+    void PlanningStorageService.syncPublicSliceForTab(activePublicTab);
+  }, [isAuthenticated, activePublicTab]);
+
+  // 로그인 상태이거나 로그인 화면에 있을 때만 Supabase 전체 동기화 수행 (공개 페이지 단독 접근 시 내부 데이터 완전 격리)
+  const shouldRunFullPortalSync =
+    isAuthenticated ||
+    (!publicVoteRoute.isVoteRoute && !activePublicTab && !isCheckingPublicAccess);
+
   useEffect(() => {
     const refreshCurrentUserFromStore = () => {
       if (PlanningStorageService.isLoggedIn()) {
@@ -304,8 +434,7 @@ export function App() {
     };
 
     window.addEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
-    // 비로그인 공개 투표 페이지 단독 접근 시에는 내부 포털 데이터 전체 동기화를 생략하여 격리성 강화
-    if (PlanningStorageService.isLoggedIn() || !parsePublicVoteFromHash().isVoteRoute) {
+    if (shouldRunFullPortalSync) {
       void PlanningStorageService.syncFromSupabase().then(() => {
         refreshCurrentUserFromStore();
       });
@@ -314,17 +443,51 @@ export function App() {
     return () => {
       window.removeEventListener('ds-portal-users-updated', refreshCurrentUserFromStore);
     };
-  }, []);
+  }, [shouldRunFullPortalSync]);
 
   // 토스트 메시지 관리
   const [toasts, setToasts] = useState<{ id: string; msg: string; type: 'success' | 'error' | 'info' }[]>([]);
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'info') => {
-    const id = Date.now().toString();
+  const showToast = useCallback((msg: string, type: 'success' | 'error' | 'info' = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { id, msg, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3500);
+  }, []);
+
+  const handleOpenPortalLoginFromPublic = () => {
+    if (activePublicTab) {
+      pendingDeepHashRef.current = window.location.hash || tabToHash(activePublicTab);
+    }
+    setAuthMode('login');
+    window.location.hash = '#/login';
+    document.title = AUTH_TITLES.login;
+  };
+
+  const handleCopyCurrentPublicLink = async () => {
+    if (!activePublicTab) return;
+    const shareUrl = buildPublicPageUrl(tabToHash(activePublicTab));
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedPublicUrl(true);
+      showToast(`${NAV_LABELS[activePublicTab]} 공유 링크를 복사했습니다.`, 'success');
+      window.setTimeout(() => setCopiedPublicUrl(false), 2000);
+    } catch {
+      window.prompt('아래 링크를 복사해 주세요.', shareUrl);
+    }
+  };
+
+  const handleNavigatePublicTab = (tab: PublicAccessTabKey) => {
+    if (!publicAccessConfig.pages[tab]?.enabled) {
+      showToast('해당 메뉴는 포털 로그인 후 이용할 수 있습니다.', 'info');
+      return;
+    }
+    const targetHash = tabToHash(tab);
+    if (window.location.hash !== targetHash) {
+      window.location.assign(targetHash);
+    }
+    setActiveTabState(tab);
   };
 
   // 내 비밀번호 변경 모달 상태 (초기값 항상 빈 값 유지)
@@ -413,6 +576,164 @@ export function App() {
           window.location.hash = `#/vote/${encodeURIComponent(id)}`;
         }}
       />
+    );
+  }
+
+  // 0-B. 비로그인 상태에서 원격 공개 설정을 확인 중인 경우 (신규 공개 화면 딥링크 깜빡임 방지)
+  if (isCheckingPublicAccess) {
+    return (
+      <div className="public-page-shell">
+        <div className="public-page-checking">
+          <Loader2 size={28} className="roadmap-spin" />
+          <span>화면 접근 권한을 확인하는 중입니다...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // 0-C. 관리자가 비로그인 공개 ON으로 설정한 화면 (독립 쉘 — 내부 메뉴·민감 데이터 완전 격리)
+  if (!isAuthenticated && activePublicTab) {
+    const roadmapPublicEditable = Boolean(
+      publicAccessConfig.pages.roadmap?.allowEdit ?? true
+    );
+
+    return (
+      <div className="public-page-shell">
+        <header className="public-page-topbar">
+          <div className="public-page-topbar-inner">
+            <div className="public-page-brand-group">
+              <div className="dv-brand-row">
+                <span className="dv-team-pill">서비스기획팀</span>
+                <span className="dv-brand-divider" />
+                <h1 className="page-title public-page-title">
+                  {NAV_LABELS[activePublicTab]}
+                </h1>
+              </div>
+
+              {enabledPublicTabs.length > 1 && (
+                <nav className="public-page-nav-pills" aria-label="공개 화면 전환">
+                  {enabledPublicTabs.map((def) => (
+                    <button
+                      key={def.key}
+                      type="button"
+                      className={`public-page-nav-pill ${
+                        activePublicTab === def.key ? 'is-active' : ''
+                      }`}
+                      onClick={() => handleNavigatePublicTab(def.key)}
+                    >
+                      {def.label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+            </div>
+
+            <div className="public-page-actions">
+              {activePublicTab === 'roadmap' && roadmapPublicEditable && (
+                <label className="public-editor-name-box" title="수정 이력에 표시될 작성자 성명 (선택 입력)">
+                  <UserIcon size={15} className="public-editor-name-icon" />
+                  <input
+                    type="text"
+                    value={publicEditorName}
+                    onChange={(e) => handlePublicEditorNameChange(e.target.value)}
+                    placeholder="작성자명 (선택)"
+                    className="public-editor-name-input"
+                    aria-label="작성자명 선택 입력"
+                  />
+                </label>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleCopyCurrentPublicLink()}
+              >
+                {copiedPublicUrl ? <Check size={15} /> : <Copy size={15} />}
+                <span>{copiedPublicUrl ? '링크 복사됨' : '링크 복사'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleOpenPortalLoginFromPublic}
+              >
+                <LogIn size={15} />
+                <span>포털 로그인</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="public-page-main">
+          {activePublicTab === 'roadmap' && (
+            <RoadmapView
+              currentUser={publicGuestUser}
+              onShowToast={showToast}
+              isPublicAccess
+              canEdit={roadmapPublicEditable}
+              publicEditorName={publicEditorName}
+              onPublicEditorNameChange={handlePublicEditorNameChange}
+            />
+          )}
+          {activePublicTab === 'overview' && <OverviewView />}
+          {activePublicTab === 'ojt' && (
+            <OjtGuideView
+              onNavigate={(tab) => handleNavigatePublicTab(tab)}
+            />
+          )}
+          {activePublicTab === 'policy' && (
+            <PolicyView
+              currentUser={publicGuestUser}
+              isViewer
+              onShowToast={showToast}
+            />
+          )}
+          {activePublicTab === 'tasks' && (
+            <TasksView
+              currentUser={publicGuestUser}
+              isViewer
+              onShowToast={showToast}
+            />
+          )}
+          {activePublicTab === 'vacations' && (
+            <VacationsView
+              currentUser={publicGuestUser}
+              isViewer
+              isPublicAccess
+              onShowToast={showToast}
+              onNavigateToTasks={() => handleNavigatePublicTab('tasks')}
+            />
+          )}
+          {activePublicTab === 'onboarding' && (
+            <OnboardingView
+              currentUser={publicGuestUser}
+              isViewer
+              onShowToast={showToast}
+            />
+          )}
+        </main>
+
+        {/* 플로팅 토스트 알림 */}
+        <div className="toast-container">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`toast ${
+                toast.type === 'success'
+                  ? 'toast-success'
+                  : toast.type === 'error'
+                  ? 'toast-error'
+                  : 'toast-info'
+              }`}
+            >
+              {toast.type === 'success' && <Check size={16} />}
+              {toast.type === 'error' && <AlertTriangle size={16} />}
+              {toast.type === 'info' && <Info size={16} />}
+              <span>{toast.msg}</span>
+            </div>
+          ))}
+        </div>
+      </div>
     );
   }
 
@@ -717,6 +1038,7 @@ export function App() {
             <RoadmapView
               currentUser={currentUser}
               onShowToast={showToast}
+              isPublicShareEnabled={Boolean(publicAccessConfig.pages.roadmap?.enabled)}
             />
           )}
           {activeTab === 'tasks' && (

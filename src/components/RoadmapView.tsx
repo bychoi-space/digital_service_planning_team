@@ -30,6 +30,7 @@ import {
   type RoadmapItemInput,
   type RoadmapPhaseWeeks,
 } from '../services/roadmapService';
+import { buildPublicPageUrl } from '../services/publicAccessService';
 import {
   AlertCircle,
   Briefcase,
@@ -38,8 +39,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Copy,
   Edit2,
   ExternalLink,
+  Eye,
   FileText,
   Layers,
   Link2,
@@ -59,6 +62,11 @@ import {
 interface RoadmapViewProps {
   currentUser: User;
   onShowToast: (msg: string, type: 'success' | 'error' | 'info') => void;
+  isPublicAccess?: boolean;
+  canEdit?: boolean;
+  isPublicShareEnabled?: boolean;
+  publicEditorName?: string;
+  onPublicEditorNameChange?: (name: string) => void;
 }
 
 type ViewMode = 'gantt' | 'table';
@@ -201,10 +209,21 @@ function formatUpdatedAt(iso: string): string {
 export const RoadmapView: React.FC<RoadmapViewProps> = ({
   currentUser,
   onShowToast,
+  isPublicAccess = false,
+  canEdit = true,
+  isPublicShareEnabled = false,
+  publicEditorName = '',
+  onPublicEditorNameChange,
 }) => {
   const [items, setItems] = useState<RoadmapItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
+  const onShowToastRef = useRef(onShowToast);
+
+  useEffect(() => {
+    onShowToastRef.current = onShowToast;
+  }, [onShowToast]);
 
   // 뷰, 줌, 풀스크린, 필터 상태
   const [viewMode, setViewMode] = useState<ViewMode>('gantt');
@@ -275,7 +294,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       })
       .catch((err) => {
         if (active) {
-          onShowToast(
+          onShowToastRef.current(
             err instanceof Error ? err.message : '로드맵 데이터를 불러오지 못했습니다.',
             'error'
           );
@@ -287,7 +306,19 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     return () => {
       active = false;
     };
-  }, [onShowToast]);
+  }, []);
+
+  const handleCopyRoadmapLink = async () => {
+    const shareUrl = buildPublicPageUrl('#/roadmap');
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShareLink(true);
+      onShowToast('2027 연간 로드맵 공유 링크를 복사했습니다.', 'success');
+      window.setTimeout(() => setCopiedShareLink(false), 2000);
+    } catch {
+      window.prompt('아래 링크를 복사해 주세요.', shareUrl);
+    }
+  };
 
   const effectiveItems = useMemo<RoadmapItem[]>(() => {
     const keys = Object.keys(pendingWeekEdits);
@@ -502,6 +533,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleSelectBrush = (mode: GanttBrushMode) => {
+    if (!canEdit) return;
     setGanttBrush(mode);
     if (mode !== 'view' && ganttZoom === 'fit') {
       setGanttZoom('detail');
@@ -509,7 +541,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleToggleGanttCell = (item: RoadmapItem, weekIdx: number) => {
-    if (ganttBrush === 'view') return;
+    if (!canEdit || ganttBrush === 'view') return;
     setPendingWeekEdits((prev) => {
       const base: RoadmapPhaseWeeks = prev[item.id] ?? {
         planWeekIndices: item.planWeekIndices,
@@ -531,6 +563,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleSaveGanttEdits = async () => {
+    if (!canEdit) return;
     const entries = Object.entries(pendingWeekEdits);
     if (entries.length === 0 || isSavingGantt) return;
 
@@ -558,6 +591,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleOpenCreateModal = () => {
+    if (!canEdit) return;
     const maxNo = items.reduce((m, i) => (i.itemNo > m ? i.itemNo : m), 0);
     setEditingMeta(null);
     setForm(buildEmptyForm(maxNo + 1));
@@ -579,6 +613,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleToggleModalWeek = (weekIdx: number) => {
+    if (!canEdit) return;
     setForm((prev) => ({
       ...prev,
       ...togglePhaseWeek(prev, pickerBrush, weekIdx),
@@ -586,6 +621,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleSyncGroupWeeksFromGantt = (group: 'planning' | 'dev') => {
+    if (!canEdit) return;
     setForm((prev) => {
       if (group === 'planning') {
         return { ...prev, planWeeks: getPlanningGroupWeeks(prev).length };
@@ -596,7 +632,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSavingForm) return;
+    if (!canEdit || isSavingForm) return;
 
     if (!form.title.trim()) {
       onShowToast('과제명을 입력해 주세요.', 'error');
@@ -642,6 +678,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   };
 
   const handleDeleteItem = async (item: RoadmapItem) => {
+    if (!canEdit) return;
     if (
       !window.confirm(
         `정말 '#${item.itemNo} ${item.title}' 과제를 2027 연간 로드맵에서 삭제하시겠습니까?`
@@ -691,16 +728,33 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       {/* 상단 액션 헤더 */}
       <div className="roadmap-header-bar">
         <div className="roadmap-header-left">
-          <div className="roadmap-collab-badge">
-            <Users size={15} />
-            <span>서비스기획 · 커머스정보 · 유관부서 공동 편집</span>
-          </div>
+          {canEdit ? (
+            <div className="roadmap-collab-badge">
+              <Users size={15} />
+              <span>서비스기획 · 커머스정보 · 유관부서 공동 편집</span>
+            </div>
+          ) : (
+            <div className="roadmap-readonly-badge">
+              <Eye size={15} />
+              <span>조회 전용</span>
+            </div>
+          )}
           <span className="roadmap-criteria-chip">
             가중치: 매출×5 · 고객편의×3 · 업무효율×3 · 비용×1 · 리스크×1 · 긴급×3 (80점 만점)
           </span>
         </div>
 
         <div className="roadmap-header-actions">
+          {!isPublicAccess && isPublicShareEnabled && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void handleCopyRoadmapLink()}
+            >
+              {copiedShareLink ? <Check size={15} /> : <Copy size={15} />}
+              <span>{copiedShareLink ? '링크 복사됨' : '공개 링크 복사'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -710,14 +764,16 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
             <RefreshCw size={15} className={isRefreshing ? 'roadmap-spin' : ''} />
             <span>새로고침</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleOpenCreateModal}
-          >
-            <Plus size={16} />
-            <span>과제 등록</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleOpenCreateModal}
+            >
+              <Plus size={16} />
+              <span>과제 등록</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -966,32 +1022,34 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
               )}
 
               {/* 5단계 직접 편집 브러시 */}
-              <div className="roadmap-brush-group" role="group" aria-label="타임라인 직접 편집">
-                <button
-                  type="button"
-                  className={`roadmap-brush-btn ${ganttBrush === 'view' ? 'is-active' : ''}`}
-                  onClick={() => handleSelectBrush('view')}
-                >
-                  조회
-                </button>
-                {ROADMAP_PHASE_KEYS.map((key) => {
-                  const meta = ROADMAP_PHASE_META[key];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`roadmap-brush-btn is-${key}-brush ${
-                        ganttBrush === key ? 'is-active' : ''
-                      }`}
-                      onClick={() => handleSelectBrush(key)}
-                    >
-                      {meta.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
+              {canEdit && (
+                <div className="roadmap-brush-group" role="group" aria-label="타임라인 직접 편집">
+                  <button
+                    type="button"
+                    className={`roadmap-brush-btn ${ganttBrush === 'view' ? 'is-active' : ''}`}
+                    onClick={() => handleSelectBrush('view')}
+                  >
+                    조회
+                  </button>
+                  {ROADMAP_PHASE_KEYS.map((key) => {
+                    const meta = ROADMAP_PHASE_META[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`roadmap-brush-btn is-${key}-brush ${
+                          ganttBrush === key ? 'is-active' : ''
+                        }`}
+                        onClick={() => handleSelectBrush(key)}
+                      >
+                        {meta.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-              {pendingEditCount > 0 && (
+              {canEdit && pendingEditCount > 0 && (
                 <div className="roadmap-pending-actions">
                   <button
                     type="button"
@@ -1362,20 +1420,22 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                             type="button"
                             className="btn btn-secondary roadmap-icon-btn"
                             onClick={() => handleOpenEditModal(item)}
-                            title="수정"
-                            aria-label={`${item.title} 수정`}
+                            title={canEdit ? '수정' : '상세 보기'}
+                            aria-label={`${item.title} ${canEdit ? '수정' : '상세 보기'}`}
                           >
-                            <Edit2 size={15} />
+                            {canEdit ? <Edit2 size={15} /> : <Eye size={15} />}
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary roadmap-icon-btn is-danger"
-                            onClick={() => void handleDeleteItem(item)}
-                            title="삭제"
-                            aria-label={`${item.title} 삭제`}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary roadmap-icon-btn is-danger"
+                              onClick={() => void handleDeleteItem(item)}
+                              title="삭제"
+                              aria-label={`${item.title} 삭제`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1426,8 +1486,9 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                       type="button"
                       className="btn btn-secondary roadmap-icon-btn"
                       onClick={() => handleOpenEditModal(item)}
+                      aria-label={canEdit ? '수정' : '상세 보기'}
                     >
-                      <Edit2 size={15} />
+                      {canEdit ? <Edit2 size={15} /> : <Eye size={15} />}
                     </button>
                   </div>
 
@@ -1582,7 +1643,11 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           >
             <div className="modal-header">
               <h3 className="modal-title">
-                {form.id ? `과제 수정 (#${form.itemNo})` : '2027 로드맵 과제 등록'}
+                {!canEdit
+                  ? `과제 상세 (#${form.itemNo})`
+                  : form.id
+                    ? `과제 수정 (#${form.itemNo})`
+                    : '2027 로드맵 과제 등록'}
               </h3>
               <button
                 type="button"
@@ -1596,6 +1661,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
 
             <form onSubmit={handleSubmitForm} className="roadmap-modal-form">
               <div className="modal-body roadmap-modal-body">
+                <fieldset disabled={!canEdit} className="roadmap-modal-fieldset">
                 {/* 1. 기본 정보 */}
                 <div className="roadmap-modal-section">
                   <div className="roadmap-modal-section-title">기본 과제 정보</div>
@@ -2165,17 +2231,33 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     placeholder="일정 조정 사유, 의존성, 유관부서 요청사항 등 기록"
                     className="form-textarea"
                   />
+                  {isPublicAccess && canEdit && onPublicEditorNameChange && (
+                    <div className="roadmap-public-editor-row">
+                      <label className="form-label" htmlFor="roadmap-public-editor-input">
+                        작성자 성명 (선택)
+                      </label>
+                      <input
+                        id="roadmap-public-editor-input"
+                        type="text"
+                        value={publicEditorName}
+                        onChange={(e) => onPublicEditorNameChange(e.target.value)}
+                        placeholder="미입력 시 '시선 구성원'으로 기록됩니다"
+                        className="form-input"
+                      />
+                    </div>
+                  )}
                   {editingMeta && (
                     <div className="roadmap-modal-audit-line">
                       최종 수정: {editingMeta.updatedBy} ({formatUpdatedAt(editingMeta.updatedAt)})
                     </div>
                   )}
                 </div>
+                </fieldset>
               </div>
 
               <div className="modal-footer roadmap-modal-footer">
                 <div className="roadmap-modal-footer-left">
-                  {editingMeta && (
+                  {canEdit && editingMeta && (
                     <button
                       type="button"
                       className="btn btn-secondary roadmap-delete-btn"
@@ -2195,16 +2277,18 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     onClick={handleCloseModal}
                     disabled={isSavingForm}
                   >
-                    취소
+                    {canEdit ? '취소' : '닫기'}
                   </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={isSavingForm}
-                  >
-                    <Check size={16} />
-                    <span>{isSavingForm ? '저장 중...' : form.id ? '변경 저장' : '과제 등록'}</span>
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={isSavingForm}
+                    >
+                      <Check size={16} />
+                      <span>{isSavingForm ? '저장 중...' : form.id ? '변경 저장' : '과제 등록'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </form>

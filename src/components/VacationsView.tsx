@@ -48,6 +48,7 @@ import {
 interface VacationsViewProps {
   currentUser: User;
   isViewer: boolean;
+  isPublicAccess?: boolean;
   onShowToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   onNavigateToTasks?: () => void;
 }
@@ -204,20 +205,23 @@ function resolveDayModalFigmaUrl(task: TaskItem): string | null {
 export const VacationsView: React.FC<VacationsViewProps> = ({
   currentUser,
   isViewer,
+  isPublicAccess = false,
   onShowToast,
 }) => {
   const [todayStr] = useState<string>(() => formatLocalDate(new Date()));
 
   const [vacations, setVacations] = useState<VacationItem[]>(() => PlanningStorageService.getVacations());
   const [tasks, setTasks] = useState<TaskItem[]>(() => PlanningStorageService.getTasks());
-  const [kpis, setKpis] = useState<KpiItem[]>(() => PlanningStorageService.getKpis());
+  const [kpis, setKpis] = useState<KpiItem[]>(() =>
+    isPublicAccess ? [] : PlanningStorageService.getKpis()
+  );
   const [kpiScheduleOverrides, setKpiScheduleOverrides] = useState<
     Record<string, KpiCycleSchedule>
-  >(() => PlanningStorageService.getKpiScheduleOverrides());
+  >(() => (isPublicAccess ? {} : PlanningStorageService.getKpiScheduleOverrides()));
   const [teamMembers, setTeamMembers] = useState<User[]>(() =>
     PlanningStorageService.getServicePlanningMembers()
   );
-  const canManageKpiSchedule = canManageUserPermissions(currentUser);
+  const canManageKpiSchedule = !isPublicAccess && canManageUserPermissions(currentUser);
 
   const [currentDate, setCurrentDate] = useState<Date>(() => {
     const now = new Date();
@@ -542,13 +546,15 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
     };
   });
 
-  const refreshAll = () => {
+  const refreshAll = React.useCallback(() => {
     setVacations(PlanningStorageService.getVacations());
     setTasks(PlanningStorageService.getTasks());
-    setKpis(PlanningStorageService.getKpis());
-    setKpiScheduleOverrides(PlanningStorageService.getKpiScheduleOverrides());
+    if (!isPublicAccess) {
+      setKpis(PlanningStorageService.getKpis());
+      setKpiScheduleOverrides(PlanningStorageService.getKpiScheduleOverrides());
+    }
     setTeamMembers(PlanningStorageService.getServicePlanningMembers());
-  };
+  }, [isPublicAccess]);
 
   useEffect(() => {
     const handleStorageUpdate = () => {
@@ -567,7 +573,7 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
       window.removeEventListener('ds-portal-kpi-schedules-updated', handleStorageUpdate);
       window.removeEventListener('ds-portal-users-updated', handleStorageUpdate);
     };
-  }, []);
+  }, [refreshAll]);
 
   // 모달 열기 (신규 휴가 신청 - 기본 대상자를 현재 로그인된 서비스기획팀원으로 지정)
   const handleOpenCreateModal = (presetDate?: string) => {

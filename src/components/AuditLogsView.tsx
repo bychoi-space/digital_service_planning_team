@@ -1,10 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { AuditAction, AuditLog, KpiAccessRole, User } from '../types';
+import type {
+  AuditAction,
+  AuditLog,
+  KpiAccessRole,
+  PublicAccessConfig,
+  PublicAccessTabKey,
+  User,
+} from '../types';
 import {
   AUDIT_LOG_MAX_COUNT,
   AUDIT_LOG_RETENTION_DAYS,
   PlanningStorageService,
 } from '../services/storage';
+import {
+  LOCKED_PRIVATE_PAGE_DEFINITIONS,
+  PUBLIC_ACCESS_UPDATED_EVENT,
+  PUBLIC_PAGE_DEFINITIONS,
+  PublicAccessService,
+  buildPublicPageUrl,
+} from '../services/publicAccessService';
 import {
   canManageUserPermissions,
   COMPANY_DEPARTMENTS,
@@ -17,6 +31,9 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  ExternalLink,
+  Globe,
   KeyRound,
   Lock,
   Plus,
@@ -39,7 +56,7 @@ interface AuditLogsViewProps {
   isPdfExport?: boolean;
 }
 
-type AuditSubTab = 'permissions' | 'logs';
+type AuditSubTab = 'permissions' | 'public_access' | 'logs';
 
 const LOGS_PER_PAGE = 15;
 
@@ -49,6 +66,9 @@ function parseAuditSubTabFromHash(
   const clean = hash.replace(/^#\/?/, '').toLowerCase().trim();
   if (clean === 'audit/logs' || clean === 'logs') {
     return 'logs';
+  }
+  if (clean === 'audit/public-access' || clean === 'audit/public') {
+    return 'public_access';
   }
   return 'permissions';
 }
@@ -73,6 +93,11 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
   );
   const [logs, setLogs] = useState<AuditLog[]>(() => PlanningStorageService.getAuditLogs());
   const [users, setUsers] = useState<User[]>(() => PlanningStorageService.getUsers());
+  const [publicConfig, setPublicConfig] = useState<PublicAccessConfig>(() =>
+    PublicAccessService.getCachedConfig()
+  );
+  const [savingPublicKey, setSavingPublicKey] = useState<string | null>(null);
+  const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (isPdfExport) return;
@@ -85,7 +110,12 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
 
   const handleSelectSubTab = (tab: AuditSubTab) => {
     setActiveSubTab(tab);
-    const targetHash = tab === 'logs' ? '#/audit/logs' : '#/audit/permissions';
+    const targetHash =
+      tab === 'logs'
+        ? '#/audit/logs'
+        : tab === 'public_access'
+          ? '#/audit/public-access'
+          : '#/audit/permissions';
     if (window.location.hash !== targetHash) {
       window.location.assign(targetHash);
     }
@@ -119,12 +149,20 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
       setUsers(PlanningStorageService.getUsers());
       setLogs(PlanningStorageService.getAuditLogs());
     };
+    const syncPublicState = () => {
+      setPublicConfig(PublicAccessService.getCachedConfig());
+    };
     window.addEventListener('ds-portal-users-updated', syncState);
     window.addEventListener('ds-portal-audit-updated', syncState);
+    window.addEventListener(PUBLIC_ACCESS_UPDATED_EVENT, syncPublicState);
     void PlanningStorageService.syncAuditLogsFromSupabase();
+    void PublicAccessService.fetchRemoteConfig().then((remote) => {
+      setPublicConfig(remote);
+    });
     return () => {
       window.removeEventListener('ds-portal-users-updated', syncState);
       window.removeEventListener('ds-portal-audit-updated', syncState);
+      window.removeEventListener(PUBLIC_ACCESS_UPDATED_EVENT, syncPublicState);
     };
   }, []);
 
@@ -133,14 +171,121 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
   };
 
   const handleRefresh = async () => {
-    await PlanningStorageService.syncFromSupabase({
-      force: true,
-      manualRetry: true,
-      includeAuditLogs: true,
-    });
+    const [, remotePublic] = await Promise.all([
+      PlanningStorageService.syncFromSupabase({
+        force: true,
+        manualRetry: true,
+        includeAuditLogs: true,
+      }),
+      PublicAccessService.fetchRemoteConfig({ force: true }),
+    ]);
     setLogs(PlanningStorageService.getAuditLogs());
     setUsers(PlanningStorageService.getUsers());
-    notify('계정 권한 현황 및 감사 로그를 새로고침했습니다.', 'info');
+    setPublicConfig(remotePublic);
+    notify('계정 권한 · 비로그인 공개 설정 및 감사 로그를 새로고침했습니다.', 'info');
+  };
+
+  const enabledPublicCount = useMemo(
+    () =>
+      PUBLIC_PAGE_DEFINITIONS.filter((def) => publicConfig.pages[def.key]?.enabled)
+        .length,
+    [publicConfig]
+  );
+
+  const handleTogglePublicPage = async (tabKey: PublicAccessTabKey) => {
+    if (!canManage || savingPublicKey) return;
+    const def = PUBLIC_PAGE_DEFINITIONS.find((d) => d.key === tabKey);
+    if (!def) return;
+
+    const prevRule = publicConfig.pages[tabKey] ?? def.defaultRule;
+    const nextEnabled = !prevRule.enabled;
+    const nextPages = {
+      ...publicConfig.pages,
+      [tabKey]: def.supportsEditToggle
+        ? {
+            enabled: nextEnabled,
+            allowEdit: prevRule.allowEdit ?? Boolean(def.defaultRule.allowEdit),
+          }
+        : { enabled: nextEnabled },
+    };
+
+    const summary = `[비로그인 공개 설정] '${def.label}' (${def.hash}) 비로그인 접근 ${
+      nextEnabled ? '허용(ON)' : '차단(OFF)'
+    }`;
+
+    setSavingPublicKey(tabKey);
+    try {
+      const result = await PublicAccessService.saveConfig({
+        pages: nextPages,
+        actor: currentUser,
+        changeSummary: summary,
+      });
+      setPublicConfig(result.config);
+      if (result.success) {
+        setLogs(PlanningStorageService.getAuditLogs());
+        notify(result.message, 'success');
+      } else {
+        notify(result.message, 'error');
+      }
+    } finally {
+      setSavingPublicKey(null);
+    }
+  };
+
+  const handleChangePublicEditMode = async (
+    tabKey: PublicAccessTabKey,
+    nextAllowEdit: boolean
+  ) => {
+    if (!canManage || savingPublicKey) return;
+    const def = PUBLIC_PAGE_DEFINITIONS.find((d) => d.key === tabKey);
+    if (!def || !def.supportsEditToggle) return;
+
+    const prevRule = publicConfig.pages[tabKey] ?? def.defaultRule;
+    if (Boolean(prevRule.allowEdit) === nextAllowEdit) return;
+
+    const nextPages = {
+      ...publicConfig.pages,
+      [tabKey]: {
+        enabled: prevRule.enabled,
+        allowEdit: nextAllowEdit,
+      },
+    };
+
+    const summary = `[비로그인 공개 설정] '${def.label}' 비로그인 권한을 '${
+      nextAllowEdit ? '공동 편집' : '조회 전용'
+    }'으로 변경`;
+
+    setSavingPublicKey(`${tabKey}-mode`);
+    try {
+      const result = await PublicAccessService.saveConfig({
+        pages: nextPages,
+        actor: currentUser,
+        changeSummary: summary,
+      });
+      setPublicConfig(result.config);
+      if (result.success) {
+        setLogs(PlanningStorageService.getAuditLogs());
+        notify(result.message, 'success');
+      } else {
+        notify(result.message, 'error');
+      }
+    } finally {
+      setSavingPublicKey(null);
+    }
+  };
+
+  const handleCopyPublicShareUrl = async (hash: string, label: string) => {
+    const shareUrl = buildPublicPageUrl(hash);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedHashKey(hash);
+      notify(`'${label}' 공개 링크를 복사했습니다.`, 'success');
+      window.setTimeout(() => {
+        setCopiedHashKey((prev) => (prev === hash ? null : prev));
+      }, 2000);
+    } catch {
+      window.prompt('아래 공개 링크를 복사해 주세요.', shareUrl);
+    }
   };
 
   // 최범열 전용: 보관 기준(90일 · 300건) 초과 및 단순 노이즈 로그 수동 정리
@@ -445,6 +590,18 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
           <button
             type="button"
             role="tab"
+            aria-selected={activeSubTab === 'public_access'}
+            onClick={() => handleSelectSubTab('public_access')}
+            className={`audit-subtab-btn ${activeSubTab === 'public_access' ? 'is-active' : ''}`}
+          >
+            <Globe size={16} />
+            <span>비로그인 공개 설정</span>
+            <span className="audit-subtab-count">{enabledPublicCount}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeSubTab === 'logs'}
             onClick={() => handleSelectSubTab('logs')}
             className={`audit-subtab-btn ${activeSubTab === 'logs' ? 'is-active' : ''}`}
@@ -610,7 +767,286 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
         </div>
       )}
 
-      {/* [탭 2] 시스템 감사 로그 (15건 페이지네이션 + 최근 90일·300건 자동 보관) */}
+      {/* [탭 2] 비로그인 공개 화면 설정 (관리자 ON/OFF 제어) */}
+      {activeSubTab === 'public_access' && (
+        <div className="audit-public-stack">
+          <div className="card audit-public-card">
+            <div className="audit-table-scroll">
+              <table className="audit-table">
+                <thead>
+                  <tr>
+                    <th>화면명</th>
+                    <th>공개 경로</th>
+                    <th>비로그인 공개</th>
+                    <th>비로그인 권한</th>
+                    <th className="audit-public-col-share">공유 링크</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PUBLIC_PAGE_DEFINITIONS.map((def) => {
+                    const rule = publicConfig.pages[def.key] ?? def.defaultRule;
+                    const isEnabled = Boolean(rule.enabled);
+                    const allowEdit = def.supportsEditToggle && Boolean(rule.allowEdit);
+                    const isBusy =
+                      savingPublicKey === def.key || savingPublicKey === `${def.key}-mode`;
+                    const shareUrl = buildPublicPageUrl(def.hash);
+
+                    return (
+                      <tr key={def.key} className="audit-table-row">
+                        <td>
+                          <div className="audit-public-page-name">{def.label}</div>
+                          <div className="audit-public-page-desc">{def.description}</div>
+                        </td>
+                        <td>
+                          <code className="audit-public-hash-chip">{def.hash}</code>
+                        </td>
+                        <td>
+                          {canManage ? (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isEnabled}
+                              aria-label={`${def.label} 비로그인 공개 전환`}
+                              disabled={Boolean(savingPublicKey)}
+                              onClick={() => void handleTogglePublicPage(def.key)}
+                              className={`audit-public-switch-btn ${isEnabled ? 'is-on' : 'is-off'}`}
+                            >
+                              <span className="audit-public-switch-track">
+                                <span className="audit-public-switch-thumb" />
+                              </span>
+                              <span className="audit-public-switch-label">
+                                {isBusy ? '저장 중' : isEnabled ? '공개 중' : '비공개'}
+                              </span>
+                            </button>
+                          ) : (
+                            <span
+                              className={`audit-pw-status ${isEnabled ? 'is-set' : 'is-reset'}`}
+                            >
+                              {isEnabled ? '공개 중' : '비공개'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {!isEnabled ? (
+                            <span className="audit-public-muted-text">-</span>
+                          ) : def.supportsEditToggle && canManage ? (
+                            <div
+                              className="audit-public-mode-group"
+                              role="group"
+                              aria-label={`${def.label} 비로그인 권한`}
+                            >
+                              <button
+                                type="button"
+                                disabled={Boolean(savingPublicKey)}
+                                onClick={() => void handleChangePublicEditMode(def.key, true)}
+                                className={`audit-public-mode-btn ${allowEdit ? 'is-active' : ''}`}
+                              >
+                                공동 편집
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(savingPublicKey)}
+                                onClick={() => void handleChangePublicEditMode(def.key, false)}
+                                className={`audit-public-mode-btn ${!allowEdit ? 'is-active' : ''}`}
+                              >
+                                조회 전용
+                              </button>
+                            </div>
+                          ) : (
+                            <span
+                              className={`audit-public-perm-pill ${
+                                allowEdit ? 'is-edit' : 'is-view'
+                              }`}
+                            >
+                              {allowEdit ? '공동 편집' : '조회 전용'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {isEnabled ? (
+                            <div className="audit-public-share-actions">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyPublicShareUrl(def.hash, def.label)}
+                                className="btn btn-secondary tasks-action-btn"
+                              >
+                                {copiedHashKey === def.hash ? (
+                                  <Check size={14} />
+                                ) : (
+                                  <Copy size={14} />
+                                )}
+                                <span>
+                                  {copiedHashKey === def.hash ? '복사됨' : '링크 복사'}
+                                </span>
+                              </button>
+                              <a
+                                href={shareUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-secondary tasks-action-btn"
+                              >
+                                <ExternalLink size={14} />
+                                <span>열기</span>
+                              </a>
+                            </div>
+                          ) : (
+                            <span className="audit-public-muted-text">로그인 필요</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 모바일 전용 카드 리스트 */}
+            <div className="audit-mobile-list">
+              {PUBLIC_PAGE_DEFINITIONS.map((def) => {
+                const rule = publicConfig.pages[def.key] ?? def.defaultRule;
+                const isEnabled = Boolean(rule.enabled);
+                const allowEdit = def.supportsEditToggle && Boolean(rule.allowEdit);
+                const shareUrl = buildPublicPageUrl(def.hash);
+
+                return (
+                  <div key={def.key} className="audit-mobile-card">
+                    <div className="audit-mobile-top">
+                      <div className="audit-mobile-badges">
+                        <strong className="audit-actor-name">{def.label}</strong>
+                        <code className="audit-public-hash-chip">{def.hash}</code>
+                      </div>
+                      {canManage ? (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isEnabled}
+                          disabled={Boolean(savingPublicKey)}
+                          onClick={() => void handleTogglePublicPage(def.key)}
+                          className={`audit-public-switch-btn ${isEnabled ? 'is-on' : 'is-off'}`}
+                        >
+                          <span className="audit-public-switch-track">
+                            <span className="audit-public-switch-thumb" />
+                          </span>
+                          <span className="audit-public-switch-label">
+                            {isEnabled ? '공개 중' : '비공개'}
+                          </span>
+                        </button>
+                      ) : (
+                        <span
+                          className={`audit-pw-status ${isEnabled ? 'is-set' : 'is-reset'}`}
+                        >
+                          {isEnabled ? '공개 중' : '비공개'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="audit-public-page-desc">{def.description}</div>
+
+                    {isEnabled && (
+                      <div className="audit-public-mobile-footer">
+                        {def.supportsEditToggle && canManage ? (
+                          <div className="audit-public-mode-group">
+                            <button
+                              type="button"
+                              disabled={Boolean(savingPublicKey)}
+                              onClick={() => void handleChangePublicEditMode(def.key, true)}
+                              className={`audit-public-mode-btn ${allowEdit ? 'is-active' : ''}`}
+                            >
+                              공동 편집
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(savingPublicKey)}
+                              onClick={() => void handleChangePublicEditMode(def.key, false)}
+                              className={`audit-public-mode-btn ${!allowEdit ? 'is-active' : ''}`}
+                            >
+                              조회 전용
+                            </button>
+                          </div>
+                        ) : (
+                          <span
+                            className={`audit-public-perm-pill ${
+                              allowEdit ? 'is-edit' : 'is-view'
+                            }`}
+                          >
+                            {allowEdit ? '공동 편집' : '조회 전용'}
+                          </span>
+                        )}
+
+                        <div className="audit-public-share-actions">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPublicShareUrl(def.hash, def.label)}
+                            className="btn btn-secondary tasks-action-btn"
+                          >
+                            {copiedHashKey === def.hash ? <Check size={14} /> : <Copy size={14} />}
+                            <span>{copiedHashKey === def.hash ? '복사됨' : '링크 복사'}</span>
+                          </button>
+                          <a
+                            href={shareUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary tasks-action-btn"
+                          >
+                            <ExternalLink size={14} />
+                            <span>열기</span>
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {publicConfig.updatedAt && (
+              <div className="audit-public-footer-meta">
+                최종 설정 변경: <strong>{publicConfig.updatedBy || '관리자'}</strong> ·{' '}
+                {new Date(publicConfig.updatedAt).toLocaleString('ko-KR')}
+              </div>
+            )}
+          </div>
+
+          {/* 상시 공개 및 보안상 비공개 고정 화면 안내 */}
+          <div className="card audit-public-locked-card">
+            <div className="audit-public-locked-head">
+              <div className="audit-public-locked-title">
+                <Lock size={16} />
+                <span>비공개 고정 및 상시 공개 경로</span>
+              </div>
+              <div className="audit-public-always-row">
+                <span className="audit-pw-status is-set">상시 공개</span>
+                <strong>디자인 시안 투표</strong>
+                <code className="audit-public-hash-chip">#/vote</code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPublicShareUrl('#/vote', '디자인 시안 투표')}
+                  className="btn btn-secondary tasks-action-btn"
+                >
+                  {copiedHashKey === '#/vote' ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedHashKey === '#/vote' ? '복사됨' : '링크 복사'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="audit-public-locked-grid">
+              {LOCKED_PRIVATE_PAGE_DEFINITIONS.map((item) => (
+                <div key={item.key} className="audit-public-locked-item">
+                  <div className="audit-public-locked-item-top">
+                    <span className="audit-public-locked-name">{item.label}</span>
+                    <span className="audit-public-locked-badge">
+                      <Lock size={13} /> 로그인 필수
+                    </span>
+                  </div>
+                  <div className="audit-public-locked-reason">{item.reason}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* [탭 3] 시스템 감사 로그 (15건 페이지네이션 + 최근 90일·300건 자동 보관) */}
       {activeSubTab === 'logs' && (
         <div className="card audit-table-card">
           <div className="audit-logs-toolbar is-compact">

@@ -441,3 +441,24 @@ export interface RoadmapItem extends AuditBase {
   status: RoadmapStatus;        // 진행 상태 ('planned' | 'in_progress' | 'done' | 'on_hold')
   memo: string;                 // 부서 간 협의 메모
 }
+
+// 11. 비로그인 공개 화면 설정 (관리자 ON/OFF 제어) 타입
+export type PublicAccessTabKey =
+  | 'roadmap'
+  | 'overview'
+  | 'ojt'
+  | 'policy'
+  | 'tasks'
+  | 'vacations'
+  | 'onboarding';
+
+export interface PublicPageAccessRule {
+  enabled: boolean;    // 비로그인 접속 허용 여부
+  allowEdit?: boolean; // 비로그인 편집 허용 여부 (로드맵 전용)
+}
+
+export interface PublicAccessConfig {
+  pages: Record<PublicAccessTabKey, PublicPageAccessRule>;
+  updatedBy?: string;
+  updatedAt?: string;
+}

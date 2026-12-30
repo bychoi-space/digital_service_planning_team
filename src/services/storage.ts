@@ -20,8 +20,13 @@ import type {
   PolicyDomain,
   PolicyRuleRow,
   SisunPolicyItem,
+  PublicAccessTabKey,
 } from '../types';
 import { getSupabaseClient, isSupabaseEnabled, SUPABASE_URL } from './supabase';
+import {
+  PUBLIC_ACCESS_CLOUD_RECORD_ID,
+  PUBLIC_ACCESS_CLOUD_TITLE,
+} from './publicAccessService';
 import {
   canManageUserPermissions,
   isValidKpiAccessRole,
@@ -82,10 +87,12 @@ function isSystemAuditStoreRow(id?: string | null, entityTitle?: string | null):
     cleanId === ONBOARDING_CLOUD_RECORD_ID ||
     cleanId === POLICY_CLOUD_RECORD_ID ||
     cleanId === KPI_CLOUD_RECORD_ID ||
+    cleanId === PUBLIC_ACCESS_CLOUD_RECORD_ID ||
     cleanTitle === 'WORK_INFO_STORE' ||
     cleanTitle === 'ONBOARDING_STORE' ||
     cleanTitle === 'POLICY_STORE' ||
-    cleanTitle === 'KPI_EXTENDED_STORE'
+    cleanTitle === 'KPI_EXTENDED_STORE' ||
+    cleanTitle === PUBLIC_ACCESS_CLOUD_TITLE
   );
 }
 
@@ -1478,6 +1485,7 @@ export class PlanningStorageService {
   private static syncBackoffUntil = 0;
   private static isAuditSyncing = false;
   private static auditSyncPromise: Promise<void> | null = null;
+  private static publicTeamMembers: User[] = [];
   private static notionSyncPromise: Promise<{
     success: boolean;
     syncedCount: number;
@@ -1610,6 +1618,190 @@ export class PlanningStorageService {
     }
 
     this.isInitialized = true;
+  }
+
+  // --- 비로그인 공개 화면 전용 최소 범위 읽기 전용 동기화 (계정 비밀번호·업무정보·KPI·감사로그 완전 격리) ---
+  public static async syncPublicSliceForTab(tab: PublicAccessTabKey): Promise<void> {
+    this.initialize();
+    if (!isSupabaseEnabled()) return;
+    if (tab === 'roadmap' || tab === 'overview' || tab === 'ojt') {
+      return;
+    }
+
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    try {
+      if (tab === 'policy') {
+        const { data, error } = await client
+          .from('audit_logs')
+          .select('summary')
+          .eq('id', POLICY_CLOUD_RECORD_ID)
+          .maybeSingle();
+        if (!error && data && typeof data.summary === 'string') {
+          const parsed = safeJsonParse<SisunPolicyItem[]>(data.summary, []);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.writeStorageIfChanged(
+              STORAGE_KEYS.POLICY_ITEMS,
+              parsed,
+              'ds-portal-policies-updated'
+            );
+          }
+        }
+        return;
+      }
+
+      if (tab === 'onboarding') {
+        const { data, error } = await client
+          .from('audit_logs')
+          .select('summary')
+          .eq('id', ONBOARDING_CLOUD_RECORD_ID)
+          .maybeSingle();
+        if (!error && data && typeof data.summary === 'string') {
+          const parsed = safeJsonParse<OnboardingChecklistItem[]>(data.summary, []);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.writeStorageIfChanged(
+              STORAGE_KEYS.ONBOARDING_ITEMS,
+              parsed,
+              'ds-portal-onboarding-updated'
+            );
+          }
+        }
+        return;
+      }
+
+      if (tab === 'tasks' || tab === 'vacations') {
+        const [
+          { data: remoteTasks },
+          { data: remoteMembers },
+          remoteVacResult,
+        ] = await Promise.all([
+          client.from('tasks').select('*'),
+          client
+            .from('users')
+            .select('id, name, department, position, role, kpi_role, avatar_color')
+            .eq('department', '서비스기획팀'),
+          tab === 'vacations'
+            ? client.from('vacations').select('*')
+            : Promise.resolve({ data: null }),
+        ]);
+
+        if (Array.isArray(remoteMembers) && remoteMembers.length > 0) {
+          this.publicTeamMembers = remoteMembers
+            .map((row): User => {
+              const trimmedName = String(row.name || '').trim();
+              const fallbackProfile = resolveDefaultOrgProfile(
+                trimmedName,
+                String(row.department || '서비스기획팀')
+              );
+              const resolvedRole: UserRole =
+                row.role === 'admin' || row.role === 'member' || row.role === 'viewer'
+                  ? row.role
+                  : fallbackProfile.role;
+              const resolvedKpiRole: KpiAccessRole = isValidKpiAccessRole(row.kpi_role)
+                ? row.kpi_role
+                : resolveKpiAccessRole({
+                    name: trimmedName,
+                    department: String(row.department || '서비스기획팀'),
+                    position: String(row.position || ''),
+                    role: resolvedRole,
+                  });
+              return {
+                id: String(row.id),
+                name: trimmedName,
+                role: resolvedRole,
+                kpiRole: resolvedKpiRole,
+                department: String(row.department || '서비스기획팀'),
+                position: String(row.position || fallbackProfile.position),
+                email: '',
+                avatarColor: row.avatar_color || '#2563eb',
+              };
+            })
+            .filter((u) => {
+              const kpiRole = resolveKpiAccessRole(u);
+              return kpiRole === 'team_lead' || kpiRole === 'team_member';
+            });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('ds-portal-users-updated'));
+          }
+        }
+
+        if (Array.isArray(remoteTasks)) {
+          const mappedTasks: TaskItem[] = remoteTasks
+            .filter((row) => !String(row.id).startsWith('task-10'))
+            .map((row) => {
+              const autoStatus = computeTaskStatusByDates(
+                row.start_date || '',
+                row.due_date || '',
+                getTodayDateString(),
+                (row.status as TaskStatus) || 'backlog'
+              );
+              return {
+                id: row.id,
+                title: row.title,
+                category: row.category,
+                track: (row.track as any) || '기획',
+                assigneeId: row.assignee_id,
+                assigneeName: row.assignee_name,
+                priority: row.priority,
+                status: autoStatus,
+                startDate: row.start_date || '',
+                dueDate: row.due_date || '',
+                progress: autoStatus === 'done' ? 100 : Number(row.progress || 0),
+                description: row.description || '',
+                links: row.links || [],
+                attachments: Array.isArray(row.attachments) ? row.attachments : [],
+                workspaceProjectId: row.workspace_project_id || undefined,
+                period: row.period || undefined,
+                notionUrl: row.notion_url || undefined,
+                figmaUrl: row.figma_url || undefined,
+                jiraUrl: row.jira_url || undefined,
+                artifactUrl: row.artifact_url || undefined,
+                themeIndex: row.theme_index !== undefined ? Number(row.theme_index) : undefined,
+                version: row.version || '0.1',
+                createdBy: row.created_by,
+                createdAt: row.created_at,
+                updatedBy: row.updated_by,
+                updatedAt: row.updated_at,
+              };
+            });
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.TASKS,
+            mappedTasks,
+            'ds-portal-tasks-updated'
+          );
+        }
+
+        if (tab === 'vacations' && Array.isArray(remoteVacResult.data)) {
+          const mappedVac: VacationItem[] = remoteVacResult.data
+            .filter((row) => !String(row.id).startsWith('vac-20'))
+            .map((row) => ({
+              id: row.id,
+              userId: row.user_id,
+              userName: row.user_name,
+              department: row.department,
+              type: row.type,
+              startDate: row.start_date,
+              endDate: row.end_date,
+              deputyId: row.deputy_id,
+              deputyName: row.deputy_name,
+              contact: row.contact || '',
+              notes: row.notes || '',
+              createdBy: row.created_by,
+              createdAt: row.created_at,
+              updatedBy: row.updated_by,
+              updatedAt: row.updated_at,
+            }));
+          this.writeStorageIfChanged(
+            STORAGE_KEYS.VACATIONS,
+            mappedVac,
+            'ds-portal-vacations-updated'
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('[PlanningStorageService] public slice sync note:', err);
+    }
   }
 
   // --- 감사 로그 단건 조회 전용 동기화 (#/audit 화면 진입·수동 새로고침 시에만 호출) ---
@@ -2378,6 +2570,9 @@ export class PlanningStorageService {
 
   // 서비스기획팀 소속으로 가입된 팀원 목록 조회 (최범열·김리아·박수민·고범곤 등 전원 팀원으로 동일 포함, 실장/임원 제외)
   public static getServicePlanningMembers(): User[] {
+    if (!this.isLoggedIn() && this.publicTeamMembers.length > 0) {
+      return this.publicTeamMembers;
+    }
     const users = this.getUsers();
     const members = users.filter((u) => {
       const kpiRole = resolveKpiAccessRole(u);
@@ -3397,6 +3592,9 @@ export class PlanningStorageService {
     message?: string;
   }> {
     this.initialize();
+    if (!this.isLoggedIn()) {
+      return { success: true, syncedCount: 0 };
+    }
     if (!isSupabaseEnabled()) {
       return { success: false, syncedCount: 0, message: '클라우드 DB 연결이 비활성화되어 있습니다.' };
     }
