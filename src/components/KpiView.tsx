@@ -52,6 +52,7 @@ import {
   getKpiEvalMetrics,
 } from './kpi/kpiShared';
 import type { KpiModeTab } from './kpi/kpiShared';
+import { preserveSidebarParamOnHash } from '../utils/hashUrl';
 import {
   Award,
   X,
@@ -198,7 +199,8 @@ export const KpiView: React.FC<KpiViewProps> = ({
 
   const navigateToKpiMode = (nextMode: KpiModeTab) => {
     cameFromListRef.current = false;
-    const targetHash = nextMode === 'peer_feedback' ? '#/kpi/peer' : '#/kpi';
+    const baseHash = nextMode === 'peer_feedback' ? '#/kpi/peer' : '#/kpi';
+    const targetHash = preserveSidebarParamOnHash(baseHash);
     if (window.location.hash !== targetHash) {
       window.location.assign(targetHash);
     } else {
@@ -208,7 +210,9 @@ export const KpiView: React.FC<KpiViewProps> = ({
 
   const navigateToKpiDetail = (kpiId: string) => {
     cameFromListRef.current = true;
-    const targetHash = `#/kpi/detail/${encodeURIComponent(kpiId)}`;
+    const targetHash = preserveSidebarParamOnHash(
+      `#/kpi/detail/${encodeURIComponent(kpiId)}`
+    );
     if (window.location.hash !== targetHash) {
       window.location.assign(targetHash);
     }
@@ -220,7 +224,7 @@ export const KpiView: React.FC<KpiViewProps> = ({
       cameFromListRef.current = false;
       window.history.back();
     } else {
-      window.location.assign('#/kpi');
+      window.location.assign(preserveSidebarParamOnHash('#/kpi'));
     }
   };
 

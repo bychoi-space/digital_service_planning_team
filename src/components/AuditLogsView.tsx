@@ -19,6 +19,7 @@ import {
   PublicAccessService,
   buildPublicPageUrl,
 } from '../services/publicAccessService';
+import { preserveSidebarParamOnHash, stripHashQuery } from '../utils/hashUrl';
 import {
   canManageUserPermissions,
   COMPANY_DEPARTMENTS,
@@ -63,7 +64,7 @@ const LOGS_PER_PAGE = 15;
 function parseAuditSubTabFromHash(
   hash: string = typeof window !== 'undefined' ? window.location.hash : ''
 ): AuditSubTab {
-  const clean = hash.replace(/^#\/?/, '').toLowerCase().trim();
+  const clean = stripHashQuery(hash).toLowerCase();
   if (clean === 'audit/logs' || clean === 'logs') {
     return 'logs';
   }
@@ -110,12 +111,13 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({
 
   const handleSelectSubTab = (tab: AuditSubTab) => {
     setActiveSubTab(tab);
-    const targetHash =
+    const baseHash =
       tab === 'logs'
         ? '#/audit/logs'
         : tab === 'public_access'
           ? '#/audit/public-access'
           : '#/audit/permissions';
+    const targetHash = preserveSidebarParamOnHash(baseHash);
     if (window.location.hash !== targetHash) {
       window.location.assign(targetHash);
     }

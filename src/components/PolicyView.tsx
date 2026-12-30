@@ -7,6 +7,7 @@ import type {
   TaskAttachment,
 } from '../types';
 import { PlanningStorageService, generateUniqueId } from '../services/storage';
+import { preserveSidebarParamOnHash, stripHashQuery } from '../utils/hashUrl';
 import { AttachmentField, AttachmentRowList } from './common/AttachmentField';
 import {
   Package,
@@ -97,7 +98,7 @@ const VALID_POLICY_DOMAINS = new Set<PolicyDomain>([
 function parsePolicyDomainFromHash(
   hash: string = typeof window !== 'undefined' ? window.location.hash : ''
 ): PolicyDomain {
-  const clean = hash.replace(/^#\/?/, '').toLowerCase().trim();
+  const clean = stripHashQuery(hash).toLowerCase();
   const match = clean.match(/^polic(?:y|ies)\/([a-z]+)$/);
   if (match && VALID_POLICY_DOMAINS.has(match[1] as PolicyDomain)) {
     return match[1] as PolicyDomain;
@@ -229,7 +230,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
   // 도메인 탭 전환 핸들러 (URL 해시 동기화)
   const handleSelectDomainTab = (domain: PolicyDomain) => {
     setActiveDomain(domain);
-    const targetHash = `#/policy/${domain}`;
+    const targetHash = preserveSidebarParamOnHash(`#/policy/${domain}`);
     if (window.location.hash !== targetHash) {
       window.location.assign(targetHash);
     }
@@ -397,7 +398,7 @@ export const PolicyView: React.FC<PolicyViewProps> = ({
 
       setItems(PlanningStorageService.getPolicies());
       setActiveDomain(formDomain);
-      const targetHash = `#/policy/${formDomain}`;
+      const targetHash = preserveSidebarParamOnHash(`#/policy/${formDomain}`);
       if (window.location.hash !== targetHash) {
         window.location.assign(targetHash);
       }

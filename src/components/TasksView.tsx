@@ -18,6 +18,7 @@ import {
   getAttachmentMeta,
 } from '../services/storage';
 import { AttachmentField } from './common/AttachmentField';
+import { preserveSidebarParamOnHash, stripHashQuery } from '../utils/hashUrl';
 import { TaskScheduleFields } from './common/TaskScheduleFields';
 import {
   Plus,
@@ -266,7 +267,7 @@ function formatYearMonthLabel(ym: string): string {
 function parseTaskIdFromHash(
   hash: string = typeof window !== 'undefined' ? window.location.hash : ''
 ): string | null {
-  const clean = hash.replace(/^#\/?/, '').trim();
+  const clean = stripHashQuery(hash);
   const match = clean.match(/^tasks\/(.+)$/i);
   if (!match || !match[1]) return null;
   try {
@@ -433,7 +434,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setEditingTask(null);
     openedViaPushRef.current = false;
     if (parseTaskIdFromHash(window.location.hash)) {
-      window.history.replaceState(null, '', '#/tasks');
+      window.history.replaceState(null, '', preserveSidebarParamOnHash('#/tasks'));
     }
     setFormData({
       title: '',
@@ -494,7 +495,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   // 모달 열기 (수정 or 상세 조회 — 고유 URL #/tasks/{id} 동기화)
   const handleOpenEditModal = (task: TaskItem) => {
     applyTaskToModal(task);
-    const targetHash = `#/tasks/${encodeURIComponent(task.id)}`;
+    const targetHash = preserveSidebarParamOnHash(`#/tasks/${encodeURIComponent(task.id)}`);
     if (window.location.hash !== targetHash) {
       openedViaPushRef.current = true;
       window.location.assign(targetHash);
@@ -510,7 +511,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         openedViaPushRef.current = false;
         window.history.back();
       } else {
-        window.history.replaceState(null, '', '#/tasks');
+        window.history.replaceState(null, '', preserveSidebarParamOnHash('#/tasks'));
       }
     } else {
       openedViaPushRef.current = false;
@@ -701,7 +702,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       if (isModalOpen) {
         openedViaPushRef.current = false;
         if (parseTaskIdFromHash(window.location.hash)) {
-          window.history.replaceState(null, '', '#/tasks');
+          window.history.replaceState(null, '', preserveSidebarParamOnHash('#/tasks'));
         }
         setIsModalOpen(false);
         setEditingTask(null);

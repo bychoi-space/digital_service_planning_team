@@ -31,6 +31,7 @@ import {
   type RoadmapPhaseWeeks,
 } from '../services/roadmapService';
 import { buildPublicPageUrl } from '../services/publicAccessService';
+import { preserveSidebarParamOnHash } from '../utils/hashUrl';
 import {
   AlertCircle,
   Briefcase,
@@ -309,7 +310,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   }, []);
 
   const handleCopyRoadmapLink = async () => {
-    const shareUrl = buildPublicPageUrl('#/roadmap');
+    const shareUrl = buildPublicPageUrl(preserveSidebarParamOnHash('#/roadmap'));
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedShareLink(true);

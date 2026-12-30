@@ -12,6 +12,14 @@ import {
   setStoredPublicEditorName,
 } from './services/publicAccessService';
 import {
+  applySidebarParamToHash,
+  parseSidebarParamFromHash,
+  preserveSidebarParamOnHash,
+  resolveSidebarCollapsed,
+  stripHashQuery,
+  writeStoredSidebarCollapsed,
+} from './utils/hashUrl';
+import {
   resolveViewerModeBadgeText,
   resolveMobileViewerBadgeText,
 } from './constants/departments';
@@ -94,12 +102,12 @@ function parsePublicVoteFromHash(
 }
 
 function isAuthHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): boolean {
-  const cleanHash = hash.replace(/^#\/?/, '').toLowerCase().trim();
+  const cleanHash = stripHashQuery(hash).toLowerCase();
   return cleanHash === 'login' || cleanHash === 'register' || cleanHash === 'signup';
 }
 
 function parseAuthModeFromHash(hash: string = typeof window !== 'undefined' ? window.location.hash : ''): AuthMode {
-  const cleanHash = hash.replace(/^#\/?/, '').toLowerCase().trim();
+  const cleanHash = stripHashQuery(hash).toLowerCase();
   if (cleanHash === 'register' || cleanHash === 'signup') return 'register';
   return 'login';
 }
@@ -230,7 +238,7 @@ export function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem('ds_portal_sidebar_collapsed_v1') === '1';
+    return resolveSidebarCollapsed(window.location.hash);
   });
   const pendingDeepHashRef = useRef<string | null>(null);
 
@@ -276,25 +284,30 @@ export function App() {
   );
 
   const handleToggleDesktopSidebar = () => {
-    setIsSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('ds_portal_sidebar_collapsed_v1', next ? '1' : '0');
-      } catch {
-        // ignore storage errors
+    const nextCollapsed = !isSidebarCollapsed;
+    setIsSidebarCollapsed(nextCollapsed);
+    writeStoredSidebarCollapsed(nextCollapsed);
+    if (typeof window !== 'undefined' && isAuthenticated && !publicVoteRoute.isVoteRoute) {
+      const current = window.location.hash || tabToHash(activeTab);
+      const nextHash = applySidebarParamToHash(current, nextCollapsed);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
       }
-      return next;
-    });
+      setCurrentHash(nextHash);
+    }
   };
 
   const isViewer = currentUser.role === 'viewer';
 
-  // URL Hash 변경 함수 (브라우저 히스토리 및 타이틀 동기화)
+  // URL Hash 변경 함수 (브라우저 히스토리, 사이드바 파라미터 및 타이틀 동기화)
   const navigateTo = (tab: NavTab) => {
-    const targetHash = tabToHash(tab);
+    const baseHash = tabToHash(tab);
+    const targetHash = isSidebarCollapsed
+      ? applySidebarParamToHash(baseHash, true)
+      : preserveSidebarParamOnHash(baseHash, window.location.hash);
     setPublicVoteRoute({ isVoteRoute: false, pollId: '' });
     if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
+      window.location.assign(targetHash);
     }
     setActiveTabState(tab);
     setIsMobileMenuOpen(false);
@@ -381,14 +394,32 @@ export function App() {
           document.title = AUTH_TITLES.login;
         }
       } else {
+        const urlSidebarState = parseSidebarParamFromHash(hashNow);
+        const nextCollapsed = resolveSidebarCollapsed(hashNow);
+        setIsSidebarCollapsed(nextCollapsed);
+
         if (!hashNow || hashNow === '#' || hashNow === '#/' || isAuthHash(hashNow)) {
-          const targetHash = tabToHash(activeTab);
+          const baseHash = tabToHash(activeTab);
+          const targetHash =
+            urlSidebarState === 'open'
+              ? preserveSidebarParamOnHash(baseHash, hashNow)
+              : nextCollapsed
+                ? applySidebarParamToHash(baseHash, true)
+                : baseHash;
           window.history.replaceState(null, '', targetHash);
           setCurrentHash(targetHash);
           document.title = TAB_TITLES[activeTab] || '서비스기획팀 업무포털';
         } else {
           const parsed = parseTabFromHash(hashNow);
           setActiveTabState(parsed);
+          // 방식 2: URL에 명시 파라미터가 없고 개인 기억이 접힘 상태라면 URL에도 ?sidebar=closed 동기화
+          if (urlSidebarState === null && nextCollapsed) {
+            const syncedHash = applySidebarParamToHash(hashNow, true);
+            if (window.location.hash !== syncedHash) {
+              window.history.replaceState(null, '', syncedHash);
+            }
+            setCurrentHash(syncedHash);
+          }
           document.title = TAB_TITLES[parsed] || '서비스기획팀 업무포털';
         }
       }
@@ -543,7 +574,14 @@ export function App() {
     pendingDeepHashRef.current = null;
     if (savedDeepHash && !isAuthHash(savedDeepHash)) {
       const targetTab = parseTabFromHash(savedDeepHash);
-      window.location.hash = savedDeepHash;
+      const nextCollapsed = resolveSidebarCollapsed(savedDeepHash);
+      const urlSidebarState = parseSidebarParamFromHash(savedDeepHash);
+      const restoredHash =
+        urlSidebarState === null && nextCollapsed
+          ? applySidebarParamToHash(savedDeepHash, true)
+          : savedDeepHash;
+      setIsSidebarCollapsed(nextCollapsed);
+      window.location.assign(restoredHash);
       setActiveTabState(targetTab);
       document.title = TAB_TITLES[targetTab] || '서비스기획팀 업무포털';
     } else {

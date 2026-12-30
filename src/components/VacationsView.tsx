@@ -18,6 +18,7 @@ import {
   getTodayDateString,
 } from '../services/storage';
 import { canManageUserPermissions } from '../constants/departments';
+import { preserveSidebarParamOnHash } from '../utils/hashUrl';
 import { AttachmentField } from './common/AttachmentField';
 import { TaskScheduleFields } from './common/TaskScheduleFields';
 import { KpiScheduleEditModal } from './kpi/KpiScheduleEditModal';
@@ -2357,7 +2358,7 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const hash = ms.targetRouteHash;
+                      const hash = preserveSidebarParamOnHash(ms.targetRouteHash);
                       setSelectedKpiMilestone(null);
                       window.location.assign(hash);
                     }}

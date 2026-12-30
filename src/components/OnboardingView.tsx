@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { OnboardingChecklistItem, OnboardingPhase, User } from '../types';
 import { PlanningStorageService } from '../services/storage';
+import { preserveSidebarParamOnHash } from '../utils/hashUrl';
 import {
   CheckSquare,
   Square,
@@ -346,7 +347,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     const trimmed = url.trim();
     if (!trimmed) return;
     if (trimmed.startsWith('#/')) {
-      window.location.hash = trimmed;
+      window.location.assign(preserveSidebarParamOnHash(trimmed));
     } else {
       window.open(trimmed, '_blank', 'noopener,noreferrer');
     }
