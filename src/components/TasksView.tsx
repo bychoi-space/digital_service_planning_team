@@ -18,6 +18,7 @@ import {
   getAttachmentMeta,
 } from '../services/storage';
 import { AttachmentField } from './common/AttachmentField';
+import { TaskScheduleFields } from './common/TaskScheduleFields';
 import {
   Plus,
   Search,
@@ -590,7 +591,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       formData.startDate,
       formData.dueDate,
       getTodayDateString(),
-      editingTask?.status
+      formData.status
     );
     const trimmedUrl = formData.linkUrl.trim();
     const trimmedFigma = formData.figmaUrl.trim();
@@ -1701,68 +1702,20 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </div>
 
                 {/* 3. 메타데이터 2행 (3열): 시작일 & 마감일 & 진행 상태 */}
-                <div className="tasks-form-grid-3">
-                  <div className="form-group">
-                    <label className="form-label">시작일</label>
-                    <input
-                      type="date"
-                      disabled={isViewer}
-                      value={formData.startDate}
-                      onChange={(e) => {
-                        const nextStart = e.target.value;
-                        setFormData({
-                          ...formData,
-                          startDate: nextStart,
-                          status: computeTaskStatusByDates(nextStart, formData.dueDate),
-                        });
-                      }}
-                      className="form-input"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">마감일</label>
-                    <input
-                      type="date"
-                      disabled={isViewer}
-                      value={formData.dueDate}
-                      onChange={(e) => {
-                        const nextDue = e.target.value;
-                        setFormData({
-                          ...formData,
-                          dueDate: nextDue,
-                          status: computeTaskStatusByDates(formData.startDate, nextDue),
-                        });
-                      }}
-                      className="form-input"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">진행 상태</label>
-                    {(() => {
-                      const autoStatus = computeTaskStatusByDates(
-                        formData.startDate,
-                        formData.dueDate,
-                        getTodayDateString(),
-                        editingTask?.status
-                      );
-                      const autoStatusCfg =
-                        STATUSES.find((s) => s.key === autoStatus) || STATUSES[1];
-                      return (
-                        <div
-                          className={`tasks-auto-status-box ${autoStatusCfg.classKey}`}
-                          aria-live="polite"
-                        >
-                          <span className="tasks-auto-status-main">
-                            <span className={`tasks-status-dot ${autoStatusCfg.classKey}`} />
-                            <span>{autoStatusCfg.label}</span>
-                          </span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
+                <TaskScheduleFields
+                  startDate={formData.startDate}
+                  dueDate={formData.dueDate}
+                  status={formData.status}
+                  isViewer={isViewer}
+                  onChange={({ startDate, dueDate, status }) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      startDate,
+                      dueDate,
+                      status,
+                    }))
+                  }
+                />
 
                 {/* 4. 상세 내용 */}
                 <div className="form-group">

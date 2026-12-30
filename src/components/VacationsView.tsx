@@ -19,6 +19,7 @@ import {
 } from '../services/storage';
 import { canManageUserPermissions } from '../constants/departments';
 import { AttachmentField } from './common/AttachmentField';
+import { TaskScheduleFields } from './common/TaskScheduleFields';
 import { KpiScheduleEditModal } from './kpi/KpiScheduleEditModal';
 import {
   buildActiveKpiCalendarMilestones,
@@ -423,7 +424,7 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
       taskFormData.startDate,
       taskFormData.dueDate,
       getTodayDateString(),
-      editingTask?.status
+      taskFormData.status
     );
     const trimmedUrl = taskFormData.linkUrl.trim();
     const trimmedFigma = taskFormData.figmaUrl.trim();
@@ -1994,68 +1995,20 @@ export const VacationsView: React.FC<VacationsViewProps> = ({
                 </div>
 
                 {/* 3. 메타데이터 2행 (3열): 시작일 & 마감일 & 진행 상태 */}
-                <div className="tasks-form-grid-3">
-                  <div className="form-group">
-                    <label className="form-label">시작일</label>
-                    <input
-                      type="date"
-                      disabled={isViewer}
-                      value={taskFormData.startDate}
-                      onChange={(e) => {
-                        const nextStart = e.target.value;
-                        setTaskFormData({
-                          ...taskFormData,
-                          startDate: nextStart,
-                          status: computeTaskStatusByDates(nextStart, taskFormData.dueDate),
-                        });
-                      }}
-                      className="form-input"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">마감일</label>
-                    <input
-                      type="date"
-                      disabled={isViewer}
-                      value={taskFormData.dueDate}
-                      onChange={(e) => {
-                        const nextDue = e.target.value;
-                        setTaskFormData({
-                          ...taskFormData,
-                          dueDate: nextDue,
-                          status: computeTaskStatusByDates(taskFormData.startDate, nextDue),
-                        });
-                      }}
-                      className="form-input"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">진행 상태</label>
-                    {(() => {
-                      const autoStatus = computeTaskStatusByDates(
-                        taskFormData.startDate,
-                        taskFormData.dueDate,
-                        getTodayDateString(),
-                        editingTask?.status
-                      );
-                      const autoStatusCfg =
-                        TASK_STATUSES.find((s) => s.key === autoStatus) || TASK_STATUSES[1];
-                      return (
-                        <div
-                          className={`tasks-auto-status-box ${autoStatusCfg.classKey}`}
-                          aria-live="polite"
-                        >
-                          <span className="tasks-auto-status-main">
-                            <span className={`tasks-status-dot ${autoStatusCfg.classKey}`} />
-                            <span>{autoStatusCfg.label}</span>
-                          </span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
+                <TaskScheduleFields
+                  startDate={taskFormData.startDate}
+                  dueDate={taskFormData.dueDate}
+                  status={taskFormData.status}
+                  isViewer={isViewer}
+                  onChange={({ startDate, dueDate, status }) =>
+                    setTaskFormData((prev) => ({
+                      ...prev,
+                      startDate,
+                      dueDate,
+                      status,
+                    }))
+                  }
+                />
 
                 {/* 4. 상세 내용 */}
                 <div className="form-group">

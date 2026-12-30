@@ -3754,7 +3754,14 @@ export class PlanningStorageService {
     }
     const currentUser = actor || this.getCurrentUser();
     const now = new Date().toISOString();
-    const autoStatus = computeTaskStatusByDates(data.startDate, data.dueDate);
+    const normalizedStartDate = (data.startDate || '').trim();
+    const normalizedDueDate = (data.dueDate || '').trim();
+    const autoStatus = computeTaskStatusByDates(
+      normalizedStartDate,
+      normalizedDueDate,
+      getTodayDateString(),
+      data.status
+    );
     const planningLink = data.links?.find((l) => !l.url.includes('figma.com'))?.url || data.artifactUrl || '';
     const figmaLink = data.figmaUrl || data.links?.find((l) => l.url.includes('figma.com'))?.url || '';
     const extractedWpMatch = planningLink.match(/[?&]project=([a-zA-Z0-9_-]+)/);
@@ -3762,6 +3769,8 @@ export class PlanningStorageService {
 
     const newTask: TaskItem = {
       ...data,
+      startDate: normalizedStartDate,
+      dueDate: normalizedDueDate,
       track: data.track || '기획',
       status: autoStatus,
       progress: autoStatus === 'done' ? 100 : 0,
@@ -3830,8 +3839,14 @@ export class PlanningStorageService {
     const currentUser = actor || this.getCurrentUser();
     const original = tasks[index];
     const now = new Date().toISOString();
-    const nextStartDate = changes.startDate ?? original.startDate;
-    const nextDueDate = changes.dueDate ?? original.dueDate;
+    const nextStartDate =
+      changes.startDate !== undefined
+        ? (changes.startDate || '').trim()
+        : (original.startDate || '').trim();
+    const nextDueDate =
+      changes.dueDate !== undefined
+        ? (changes.dueDate || '').trim()
+        : (original.dueDate || '').trim();
     const autoStatus = computeTaskStatusByDates(
       nextStartDate,
       nextDueDate,
@@ -3859,7 +3874,12 @@ export class PlanningStorageService {
       startDate: nextStartDate,
       dueDate: nextDueDate,
       status: autoStatus,
-      progress: autoStatus === 'done' ? 100 : original.progress,
+      progress:
+        autoStatus === 'done'
+          ? 100
+          : original.status === 'done'
+            ? 0
+            : original.progress,
       track: changes.track || original.track || '기획',
       workspaceProjectId: nextWorkspaceProjectId,
       artifactUrl: planningLink || undefined,
@@ -3877,8 +3897,19 @@ export class PlanningStorageService {
     if (changes.track && changes.track !== original.track) {
       changeNotes.push(`파트: ${original.track} → ${changes.track}`);
     }
-    if (changes.status && changes.status !== original.status) {
-      changeNotes.push(`상태: ${original.status} → ${changes.status}`);
+    if (autoStatus !== original.status) {
+      changeNotes.push(`상태: ${original.status} → ${autoStatus}`);
+    }
+    const prevSchedule =
+      original.startDate || original.dueDate
+        ? `${original.startDate || '미정'} ~ ${original.dueDate || '미정'}`
+        : '일정 미정';
+    const nextSchedule =
+      nextStartDate || nextDueDate
+        ? `${nextStartDate || '미정'} ~ ${nextDueDate || '미정'}`
+        : '일정 미정';
+    if (prevSchedule !== nextSchedule) {
+      changeNotes.push(`일정: ${prevSchedule} → ${nextSchedule}`);
     }
     if (changes.progress !== undefined && changes.progress !== original.progress) {
       changeNotes.push(`진척률: ${original.progress}% → ${changes.progress}%`);

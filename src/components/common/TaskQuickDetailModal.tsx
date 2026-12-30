@@ -4,7 +4,6 @@ import type {
   TaskCategory,
   TaskItem,
   TaskPriority,
-  TaskStatus,
   TaskTrack,
   User,
 } from '../../types';
@@ -14,6 +13,7 @@ import {
   getTodayDateString,
 } from '../../services/storage';
 import { AttachmentField } from './AttachmentField';
+import { TaskScheduleFields } from './TaskScheduleFields';
 import {
   CheckCircle2,
   Code,
@@ -63,12 +63,6 @@ const PRIORITIES: { key: TaskPriority; label: string }[] = [
   { key: 'high', label: '높음' },
   { key: 'medium', label: '보통' },
   { key: 'low', label: '낮음' },
-];
-
-const STATUSES: { key: TaskStatus; label: string; classKey: string }[] = [
-  { key: 'backlog', label: '대기', classKey: 'status-backlog' },
-  { key: 'in_progress', label: '진행중', classKey: 'status-in_progress' },
-  { key: 'done', label: '완료', classKey: 'status-done' },
 ];
 
 function resolvePlanningLinkUrl(task: TaskItem): string {
@@ -143,6 +137,12 @@ export const TaskQuickDetailModal: React.FC<TaskQuickDetailModalProps> = ({
       assigneeId: matchedAssignee ? matchedAssignee.id : task.assigneeId,
       assigneeName: matchedAssignee ? matchedAssignee.name : task.assigneeName,
       priority: task.priority,
+      status: computeTaskStatusByDates(
+        task.startDate,
+        task.dueDate,
+        getTodayDateString(),
+        task.status
+      ),
       startDate: task.startDate || '',
       dueDate: task.dueDate || '',
       description: task.description || '',
@@ -188,7 +188,7 @@ export const TaskQuickDetailModal: React.FC<TaskQuickDetailModalProps> = ({
       formData.startDate,
       formData.dueDate,
       getTodayDateString(),
-      task.status
+      formData.status
     );
     const trimmedUrl = formData.linkUrl.trim();
     const trimmedFigma = formData.figmaUrl.trim();
@@ -239,13 +239,6 @@ export const TaskQuickDetailModal: React.FC<TaskQuickDetailModalProps> = ({
     }
   };
 
-  const autoStatus = computeTaskStatusByDates(
-    formData.startDate,
-    formData.dueDate,
-    getTodayDateString(),
-    task.status
-  );
-  const autoStatusCfg = STATUSES.find((s) => s.key === autoStatus) || STATUSES[1];
   const activeWpId = resolveWorkspaceProjectId(task, formData.linkUrl);
   const activeWpViewerUrl = resolveWorkspaceViewerUrl(task, formData.linkUrl);
   const activeFigmaUrl = resolveFigmaUrl(task, formData.figmaUrl);
@@ -396,39 +389,20 @@ export const TaskQuickDetailModal: React.FC<TaskQuickDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="tasks-form-grid-3">
-              <div className="form-group">
-                <label className="form-label">시작일</label>
-                <input
-                  type="date"
-                  disabled={isViewer}
-                  value={formData.startDate}
-                  onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">마감일</label>
-                <input
-                  type="date"
-                  disabled={isViewer}
-                  value={formData.dueDate}
-                  onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">진행 상태</label>
-                <div className={`tasks-auto-status-box ${autoStatusCfg.classKey}`}>
-                  <span className="tasks-auto-status-main">
-                    <span className={`tasks-status-dot ${autoStatusCfg.classKey}`} />
-                    <span>{autoStatusCfg.label}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
+            <TaskScheduleFields
+              startDate={formData.startDate}
+              dueDate={formData.dueDate}
+              status={formData.status}
+              isViewer={isViewer}
+              onChange={({ startDate, dueDate, status }) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  startDate,
+                  dueDate,
+                  status,
+                }))
+              }
+            />
 
             <div className="form-group">
               <label className="form-label">상세 기획 내용 및 요구사항</label>

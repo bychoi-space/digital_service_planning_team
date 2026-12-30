@@ -3832,6 +3832,124 @@ textarea {
   min-width: 0;
 }
 
+.tasks-date-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-bottom: 6px;
+}
+
+.tasks-date-label {
+  margin-bottom: 0;
+}
+
+.tasks-date-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tasks-date-clear-btn:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.tasks-date-clear-btn:focus-visible {
+  outline: 2px solid var(--primary-500);
+  outline-offset: 1px;
+}
+
+.tasks-date-input.is-empty {
+  color: #64748b;
+}
+
+.tasks-status-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+
+.tasks-status-select-wrap .tasks-status-dot {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+
+.tasks-status-select-chevron {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+  color: currentColor;
+  opacity: 0.75;
+}
+
+.tasks-status-select-wrap.status-backlog {
+  color: #334155;
+}
+
+.tasks-status-select-wrap.status-in_progress {
+  color: #1e40af;
+}
+
+.tasks-status-select-wrap.status-done {
+  color: #065f46;
+}
+
+.tasks-status-select {
+  width: 100%;
+  min-height: 41px;
+  padding: 9px 34px 9px 29px;
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  border: 1px solid var(--border-light);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.tasks-status-select.status-backlog {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.tasks-status-select.status-in_progress {
+  background-color: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.tasks-status-select.status-done {
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #065f46;
+}
+
+.tasks-status-select:focus {
+  border-color: var(--primary-500);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
 .tasks-auto-status-tag {
   font-size: 14px;
   font-weight: 600;

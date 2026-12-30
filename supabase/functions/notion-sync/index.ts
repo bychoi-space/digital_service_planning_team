@@ -1145,12 +1145,16 @@ Deno.serve(async (req: Request) => {
         const sectionNames = extractSectionNames(props["Section"]);
         const isOpsSection = sectionNames.some((s) => s.includes("운영/개선"));
 
+        const existingPubRow =
+          existingByNotionPageId.get(cleanId) || existingById.get(`notion-${cleanId}`);
         const planStart = props["계획 시작일"]?.date?.start?.slice(0, 10) || "";
+        const planEnd = props["계획 종료일"]?.date?.start?.slice(0, 10) || "";
         const reqStart = props["· 요청 마감일"]?.date?.start?.slice(0, 10) || "";
-        const effectiveStart = planStart || reqStart;
+        const effectiveStart = planStart || planEnd || reqStart;
         const createdDate = (page.created_time || "").slice(0, 10);
 
         const matchesPublishingOptionA =
+          Boolean(existingPubRow) ||
           effectiveStart >= "2026-11-01" ||
           (isOpsSection && effectiveStart >= "2026-10-01") ||
           (!effectiveStart && createdDate >= "2026-11-01");
@@ -1315,11 +1319,14 @@ Deno.serve(async (req: Request) => {
             ? existingRow.description
             : notionDescription || existingRow?.description || "";
 
-        const autoStatus = computeTaskStatus(
-          finalStartDate,
-          finalDueDate,
-          notionStatusName
-        );
+        const autoStatus =
+          isPortalNewer && !finalStartDate && !finalDueDate && existingRow?.status
+            ? (existingRow.status as "backlog" | "in_progress" | "done")
+            : computeTaskStatus(
+                finalStartDate,
+                finalDueDate,
+                notionStatusName
+              );
 
         const finalViewerUrl =
           matchedWp?.viewerUrl ||
@@ -1637,6 +1644,11 @@ Deno.serve(async (req: Request) => {
                 start: startStr,
                 end: dueStr && dueStr !== startStr ? dueStr : null,
               }
+            : dueStr
+            ? {
+                start: dueStr,
+                end: null,
+              }
             : null,
         };
         if (task.category) {
@@ -1769,12 +1781,17 @@ Deno.serve(async (req: Request) => {
             },
           ],
         };
-        if (startStr) {
+        if (startStr || dueStr) {
           newPageProps["· 요청 마감일"] = {
-            date: {
-              start: startStr,
-              end: dueStr && dueStr !== startStr ? dueStr : null,
-            },
+            date: startStr
+              ? {
+                  start: startStr,
+                  end: dueStr && dueStr !== startStr ? dueStr : null,
+                }
+              : {
+                  start: dueStr,
+                  end: null,
+                },
           };
         }
       }
